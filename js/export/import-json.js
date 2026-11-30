@@ -7,7 +7,7 @@ import { normalizeSurfaceFaces, FACE_ORDER, FACE_ORDER_FILE } from '../annotatio
 import { updateModelInfoDisplay } from '../annotation-tools/data.js';
 import { updateMetadataDisplay } from '../metadata/metadata-ui.js';
 import { normalizeMetadata } from '../metadata/templates.js';
-import { updateGroupsList } from '../annotation-tools/groups.js';
+import { updateGroupsList, takesImportedGroupUuid } from '../annotation-tools/groups.js';
 import { renderAnnotations } from '../annotation-tools/render.js';
 import { reprojectAllAnnotations } from '../annotation-tools/projection.js';
 import {
@@ -458,6 +458,7 @@ export function mergeW3CCollection(data) {
             if (groupUuid) {
                 existing = state.groups.find(g => g.uuid === groupUuid);
             }
+            const matchedByName = !existing;
             if (!existing) {
                 existing = state.groups.find(g => g.name === groupName);
             }
@@ -483,6 +484,17 @@ export function mergeW3CCollection(data) {
                 if (groupUuid) groupIdMap['uuid:' + groupUuid] = newGroupId;
                 state.groups.push(newGroup);
             } else {
+                // The Default group the session started with takes the
+                // file's uuid while it is untouched (groups.js
+                // takesImportedGroupUuid), so an import into a new session
+                // followed by an export keeps the file's group IRI. Once a
+                // group from a file is merged into it, it keeps the identity
+                // it has from then on: a second file's Default group merges
+                // into it as any group of the same name does.
+                if (matchedByName && groupUuid && takesImportedGroupUuid(existing, state.annotations)) {
+                    existing.uuid = groupUuid;
+                }
+                delete existing.autoCreated;
                 // Existing group - map IDs. Name and colour follow the copy
                 // edited more recently (modified; a tie, or no date in the
                 // file, keeps the local ones). Visibility, opacity and the

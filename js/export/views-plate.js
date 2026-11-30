@@ -1,11 +1,27 @@
 // js/export/views-plate.js — six-view plate ("unfolded cube") export
 //
 // Renders the model from the six axis directions and arranges them in the
-// cross/net layout used for archaeological object plates:
+// cross/net layout used for archaeological object plates. Front is always the
+// centre of the cross; the projection setting (Settings → Export → Six-View
+// Plate → Projection) decides where the other five go.
 //
-//                 [ Top ]
-//   [ Back ] [ Left ] [ Front ] [ Right ]
-//                [ Bottom ]
+// Third-angle projection (the default) places every view on the side it is
+// seen from, so neighbouring cells share an edge. It is the object's box
+// folded open: walking round the object to the right of Front, you see Right,
+// then Back.
+//
+//            [ Top    ]
+//   [ Left ] [ Front  ] [ Right ] [ Back ]
+//            [ Bottom ]
+//
+// First-angle projection (ISO method 1, the norm in European technical
+// drawing) places every view on the opposite side:
+//
+//             [ Bottom ]
+//   [ Right ] [ Front  ] [ Left ] [ Back ]
+//             [ Top    ]
+//
+// The six images are identical in both; only their cells differ.
 //
 // The layout is a TRUE net: every cell is exactly the size of the face it
 // shows, so the plate packs tightly and the six views still share one scale.
@@ -35,31 +51,60 @@ import {
     scalebarBlockHeightMm
 } from './scalebar.js';
 
-// Grid positions follow the net above: row 1 = the horizontal strip with Back
-// as the left-hand tail, Top and Bottom above and below Front.
+// The six views as cameras. Directions and up-vectors are in internal Three.js
+// Y-up space; `dir` points from the model towards the camera.
 //
-// Directions and up-vectors are in internal Three.js Y-up space. Every view in
-// the strip keeps up = +Y, so the model stays upright and the Back view needs
-// no 180-degree correction (unlike GigaMesh, which tips the object over a
-// horizontal axis to produce it).
+// Front looks from internal +Z. In MeshNotes' Z-up display convention that is
+// -Y, the side Blender's Front view shows; for a Y-up glTF it is +Z, the side
+// the glTF specification defines as the front of an asset. The start camera
+// and the PDF report's annotation screenshots look at the same side. Left and
+// Right are named for the side they are seen from, standing at Front: Left
+// looks from -X (display -X), Right from +X.
+//
+// Every view is the standard one, so its image is the same in either
+// projection. Front, Back, Left and Right keep up = +Y, so the model stays
+// upright and the Back view needs no 180-degree correction (unlike GigaMesh,
+// which tips the object over a horizontal axis to produce it). Top and Bottom
+// keep X running left to right, as in Front: Top has display +Y at the top of
+// the image, Bottom display -Y.
 //
 // wAxis / hAxis record which bounding-box dimensions each view projects onto
-// the horizontal and vertical of its image. Working these out from the up
-// vectors: Front/Back show X across and Y up, Left/Right show Z across and Y
-// up, Top/Bottom show X across and Z up. That is what makes the net tile
-// exactly — the four strip cells are sx, sz, sx, sz wide, and the three rows
-// are sz, sy, sz high.
+// the horizontal and vertical of its image: Front/Back show X across and Y up,
+// Left/Right show Z across and Y up, Top/Bottom show X across and Z up. That
+// is what makes the net tile exactly in either projection — the four strip
+// cells are sz, sx, sz, sx wide, and the three rows are sz, sy, sz high.
 export const PLATE_VIEWS = [
-    { name: 'Top',    col: 2, row: 0, dir: new THREE.Vector3(0, 1, 0),  up: new THREE.Vector3(0, 0, 1),  wAxis: 'x', hAxis: 'z' },
-    { name: 'Back',   col: 0, row: 1, dir: new THREE.Vector3(0, 0, 1),  up: new THREE.Vector3(0, 1, 0),  wAxis: 'x', hAxis: 'y' },
-    { name: 'Left',   col: 1, row: 1, dir: new THREE.Vector3(-1, 0, 0), up: new THREE.Vector3(0, 1, 0),  wAxis: 'z', hAxis: 'y' },
-    { name: 'Front',  col: 2, row: 1, dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0),  wAxis: 'x', hAxis: 'y' },
-    { name: 'Right',  col: 3, row: 1, dir: new THREE.Vector3(1, 0, 0),  up: new THREE.Vector3(0, 1, 0),  wAxis: 'z', hAxis: 'y' },
-    { name: 'Bottom', col: 2, row: 2, dir: new THREE.Vector3(0, -1, 0), up: new THREE.Vector3(0, 0, -1), wAxis: 'x', hAxis: 'z' }
+    { name: 'Top',    dir: new THREE.Vector3(0, 1, 0),  up: new THREE.Vector3(0, 0, -1), wAxis: 'x', hAxis: 'z' },
+    { name: 'Back',   dir: new THREE.Vector3(0, 0, -1), up: new THREE.Vector3(0, 1, 0),  wAxis: 'x', hAxis: 'y' },
+    { name: 'Left',   dir: new THREE.Vector3(-1, 0, 0), up: new THREE.Vector3(0, 1, 0),  wAxis: 'z', hAxis: 'y' },
+    { name: 'Front',  dir: new THREE.Vector3(0, 0, 1),  up: new THREE.Vector3(0, 1, 0),  wAxis: 'x', hAxis: 'y' },
+    { name: 'Right',  dir: new THREE.Vector3(1, 0, 0),  up: new THREE.Vector3(0, 1, 0),  wAxis: 'z', hAxis: 'y' },
+    { name: 'Bottom', dir: new THREE.Vector3(0, -1, 0), up: new THREE.Vector3(0, 0, 1),  wAxis: 'x', hAxis: 'z' }
 ];
+
+// Cell of each view per projection, as [col, row]; row 1 is the horizontal
+// strip. Front keeps the same cell in both, and Back is the right-hand tail in
+// both, where the usual figures of either convention put the rear view (in
+// third-angle it continues the walk round the object), so the column widths
+// and row heights do not change with the projection.
+export const PLATE_LAYOUTS = {
+    third: { Top: [1, 0], Left: [0, 1], Front: [1, 1], Right: [2, 1], Back: [3, 1], Bottom: [1, 2] },
+    first: { Bottom: [1, 0], Right: [0, 1], Front: [1, 1], Left: [2, 1], Back: [3, 1], Top: [1, 2] }
+};
 
 export const PLATE_COLS = 4;
 export const PLATE_ROWS = 3;
+
+/**
+ * The six views with the cell each occupies in the given projection.
+ * Anything but 'first' is the third-angle default.
+ * @param {string} [projection] - 'third' or 'first'
+ * @returns {Array<Object>} PLATE_VIEWS entries extended with col and row
+ */
+export function getPlateViews(projection) {
+    const layout = projection === 'first' ? PLATE_LAYOUTS.first : PLATE_LAYOUTS.third;
+    return PLATE_VIEWS.map(v => ({ ...v, col: layout[v.name][0], row: layout[v.name][1] }));
+}
 
 // Breathing room around each face and between cells, as fractions of the
 // model's largest dimension.
@@ -116,18 +161,23 @@ export function getVisibleModelBox() {
  *   'uniform' — all views share the worst-case extents
  *   'square'  — all views share a square frustum (the PDF report's grid)
  *
+ * The cell arrangement follows the Projection setting unless
+ * `opts.projection` overrides it, so the plate export and the report's Axis
+ * Views page always agree.
+ *
  * Note that a shared *scale* does not require a shared *frustum*. Giving each
  * view its own extents and rendering all of them at one pixels-per-unit keeps
  * the scale bar valid while removing the dead margin that a single worst-case
  * frustum forces onto every cell.
  *
- * @param {{mode?: string}} [opts]
+ * @param {{mode?: string, projection?: string}} [opts]
  * @returns {Object|null} framing descriptor, or null if no model is loaded
  */
 export function getPlateFraming(opts = {}) {
     if (!state.currentModel) return null;
 
     const mode = opts.mode || 'net';
+    const projection = opts.projection || state.plateProjection;
 
     const box = getVisibleModelBox();
     const size = box.getSize(new THREE.Vector3());
@@ -141,7 +191,7 @@ export function getPlateFraming(opts = {}) {
     const maxDim = Math.max(dims.x, dims.y, dims.z);
     const pad = maxDim * PAD_FRACTION;
 
-    const views = PLATE_VIEWS.map(v => {
+    const views = getPlateViews(projection).map(v => {
         let w;
         let h;
         if (mode === 'square') {

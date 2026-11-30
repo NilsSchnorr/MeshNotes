@@ -83,15 +83,17 @@ function renderMetadataPopup() {
 
     let html = '';
 
-    // Subject kind selector — sets the CIDOC CRM root class of the documented
-    // subject. It does NOT reshape the form: all sections and fields still show.
+    // Subject kind selector — records what the documented subject is. The
+    // export stores the kind; the CIDOC CRM root class follows from it only
+    // through the crosswalk of the metadata specification (§5). It does NOT
+    // reshape the form: all sections and fields still show.
     const currentKind = metadata.subjectKind || 'mixed';
     html += `<div class="metadata-subject-kind">
         <label class="metadata-subject-kind-label" for="metadata-subject-kind-select">Subject kind</label>
         <select id="metadata-subject-kind-select" class="metadata-subject-kind-select">
             ${SUBJECT_KINDS.map(k => `<option value="${k.id}"${k.id === currentKind ? ' selected' : ''}>${escapeHtml(k.label)}</option>`).join('')}
         </select>
-        <span class="metadata-subject-kind-hint">Sets the CIDOC CRM class of the documented subject for export (e.g. movable object &rarr; E22, site &rarr; E27, mixed &rarr; E24). It does not change which fields appear &mdash; all stay available. <a class="metadata-spec-link" href="https://meshnotes.org/spec/metadata/v1/" target="_blank" rel="noopener">Metadata specification &rarr;</a></span>
+        <span class="metadata-subject-kind-hint">Records what the documented subject is. The export stores this kind; under the CIDOC CRM crosswalk of the metadata specification it fixes the subject's class (e.g. movable object &rarr; E22, site &rarr; E27, mixed &rarr; E24). It does not change which fields appear &mdash; all stay available. <a class="metadata-spec-link" href="https://meshnotes.org/spec/metadata/v1/" target="_blank" rel="noopener">Metadata specification &rarr;</a></span>
     </div>`;
 
     for (let si = 0; si < metadata.sections.length; si++) {
@@ -118,7 +120,7 @@ function renderMetadataPopup() {
         if (section.customFields) {
             for (let ci = 0; ci < section.customFields.length; ci++) {
                 const field = section.customFields[ci];
-                html += renderField(si, ci, field.label, field.value, '', false, true);
+                html += renderField(si, ci, field.label, field.value, '', false, true, null, field.uri);
             }
         }
 
@@ -193,13 +195,15 @@ function renderField(sectionIndex, fieldIndex, key, value, hint, multiline, isCu
     }
 
     // Optional authority-URI input, shown beneath template fields that declare
-    // an `authority` descriptor. Value is stored on field.uri (see save logic).
+    // an `authority` descriptor and beneath every custom field (a custom field
+    // may carry a uri too, spec §4.3). Value is stored on field.uri (see save
+    // logic).
     let uriHtml = '';
-    if (authority && !isCustom) {
+    if (authority || isCustom) {
         const escapedUri = escapeHtml(uri || '');
-        const escapedPlaceholder = escapeHtml(authority.placeholder || '');
-        const escapedAuthLabel = escapeHtml(authority.label || 'Authority URI');
-        uriHtml = `<input type="text" class="metadata-uri-input" data-section="${sectionIndex}" data-field-index="${fieldIndex}" data-role="uri" value="${escapedUri}" placeholder="${escapedPlaceholder}" title="${escapedAuthLabel}" aria-label="${escapedAuthLabel}">`;
+        const escapedPlaceholder = escapeHtml(authority ? (authority.placeholder || '') : 'Authority URI (optional)');
+        const escapedAuthLabel = escapeHtml(authority ? (authority.label || 'Authority URI') : 'Authority URI');
+        uriHtml = `<input type="text" class="metadata-uri-input" ${dataAttr} data-role="uri" value="${escapedUri}" placeholder="${escapedPlaceholder}" title="${escapedAuthLabel}" aria-label="${escapedAuthLabel}">`;
     }
 
     let specHtml = '';
@@ -243,6 +247,18 @@ function saveFieldsToState() {
         const si = parseInt(input.dataset.section);
         const fi = parseInt(input.dataset.fieldIndex);
         const field = state.modelInfo.metadata.sections[si] && state.modelInfo.metadata.sections[si].fields[fi];
+        if (!field) return;
+        const uri = input.value.trim();
+        if (uri) field.uri = uri;
+        else delete field.uri;
+    });
+
+    // Read custom field authority URIs (same rule as for template fields)
+    body.querySelectorAll('.metadata-uri-input[data-custom-index]').forEach(input => {
+        const si = parseInt(input.dataset.section);
+        const ci = parseInt(input.dataset.customIndex);
+        const field = state.modelInfo.metadata.sections[si] && state.modelInfo.metadata.sections[si].customFields
+            && state.modelInfo.metadata.sections[si].customFields[ci];
         if (!field) return;
         const uri = input.value.trim();
         if (uri) field.uri = uri;

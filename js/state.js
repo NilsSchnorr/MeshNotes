@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 
 // ============ Version ============
-export const APP_VERSION = '1.6.6';
+export const APP_VERSION = '1.7.0';
 
 // ============ Application State ============
 export const state = {
@@ -92,6 +92,7 @@ export const state = {
     platePngWidth: 4000,        // Total plate width in px for the PNG export
     platePdfDpi: 300,           // Render resolution for the PDF plate
     plateCellShape: 'net',      // 'net' = per-face cells (tight), 'uniform' = equal cells
+    plateProjection: 'third',   // 'third' = third-angle (default), 'first' = first-angle (ISO); also the report's Axis Views page
 
     // Survey import settings (meshnotes_survey* keys). Read from state when
     // used, never copied at init: the settings are restored after init().
@@ -599,6 +600,7 @@ export function initDomReferences() {
     dom.settingsPlatePngWidth = document.getElementById('settings-plate-png-width');
     dom.settingsPlatePdfDpi = document.getElementById('settings-plate-pdf-dpi');
     dom.settingsPlateCellShape = document.getElementById('settings-plate-cell-shape');
+    dom.settingsPlateProjection = document.getElementById('settings-plate-projection');
     dom.settingsSurveyLockImported = document.getElementById('settings-survey-lock-imported');
     dom.settingsSurveyLabelsOffAbove = document.getElementById('settings-survey-labels-off-above');
     dom.settingsSurveyResidualWarn = document.getElementById('settings-survey-residual-warn');

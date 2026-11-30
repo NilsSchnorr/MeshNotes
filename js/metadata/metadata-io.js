@@ -1,5 +1,5 @@
 // js/metadata/metadata-io.js - Metadata JSON and PDF export/import
-import { state } from '../state.js';
+import { state, APP_VERSION } from '../state.js';
 import { showStatus } from '../utils/helpers.js';
 import { TEMPLATES, DATA_MANAGEMENT_GUIDELINE, createEmptyMetadata, getMetadataStats, normalizeMetadata, SUBJECT_KINDS, DEFAULT_SUBJECT_KIND, METADATA_SPEC } from './templates.js';
 import { updateMetadataDisplay, openMetadataPopup } from './metadata-ui.js';
@@ -9,14 +9,23 @@ import { updateMetadataDisplay, openMetadataPopup } from './metadata-ui.js';
 /**
  * Exports metadata as a JSON file for re-importing.
  * If metadata is empty, exports the empty template.
+ * The wrapper (metadata specification §3) names the producer with its version,
+ * like the annotation collection's generator, and binds the report to the
+ * loaded model by file name and SHA-256 (each left out when not known).
  */
 export function downloadMetadataJSON() {
     const metadata = state.modelInfo.metadata || createEmptyMetadata();
     const exportObj = {
-        generator: 'MeshNotes',
+        generator: {
+            type: 'Software',
+            name: 'MeshNotes',
+            'schema:version': APP_VERSION,
+            homepage: 'https://meshnotes.org'
+        },
         type: 'MetadataReport',
         exported: new Date().toISOString(),
         model: state.modelFileName || undefined,
+        'meshnotes:modelSha256': state.modelHash || undefined,
         metadata: metadata
     };
 
@@ -53,6 +62,16 @@ export function importMetadataJSON(file) {
             if (!data.metadata || !data.metadata.sections || !Array.isArray(data.metadata.sections)) {
                 showStatus('Invalid metadata file: missing sections');
                 return;
+            }
+
+            // A report made for another model file (both checksums known and
+            // different): ask first, but allow it, as for survey alignments.
+            const fileHash = data['meshnotes:modelSha256'];
+            if (fileHash && state.modelHash && fileHash !== state.modelHash) {
+                const name = data.model ? ` (${data.model})` : '';
+                if (!confirm(`This metadata report was exported for a different model file${name}. Import it anyway?`)) {
+                    return;
+                }
             }
 
             // Check if current metadata has any filled fields
@@ -96,6 +115,8 @@ const PT = {
     sectionFontSize: 12,
     titleFontSize: 16,
     guidelineFontSize: 7,
+    hintFontSize: 6.5,     // field hint printed beneath its label
+    hintLineHeight: 8,
     footerFontSize: 7
 };
 PT.contentWidth = PT.pageWidth - 2 * PT.margin;
@@ -152,25 +173,67 @@ export async function downloadMetadataPDF() {
             }
         };
 
-        // Draws a label + fillable form field and advances cursorY. When an
-        // authority `uri` is present, prints it as a small read-only line below.
+        // Breaks text into lines no wider than maxWidth (a single word longer
+        // than that keeps a line of its own).
+        const wrapText = (text, f, size, maxWidth) => {
+            const lines = [];
+            let line = '';
+            for (const word of String(text).split(/\s+/).filter(Boolean)) {
+                const candidate = line ? `${line} ${word}` : word;
+                if (!line || f.widthOfTextAtSize(candidate, size) <= maxWidth) {
+                    line = candidate;
+                } else {
+                    lines.push(line);
+                    line = word;
+                }
+            }
+            if (line) lines.push(line);
+            return lines;
+        };
+
+        // Draws a label + fillable form field and advances cursorY. The hint is
+        // printed in small grey type beneath the label; the field itself is
+        // filled only with a real value, so an unfilled field stays empty
+        // instead of carrying the hint as its content. When an authority `uri`
+        // is present, prints it as a small read-only line below the field.
         const drawFormField = (key, value, hint, multiline, uri) => {
             const fieldHeight = multiline ? PT.multilineHeight : PT.lineHeight;
             const hasUri = uri && uri.trim();
+            const hintLines = hint ? wrapText(hint, font, PT.hintFontSize, PT.labelWidth - 4) : [];
 
-            ensureSpace(fieldHeight + PT.fieldGap + (hasUri ? 11 : 0));
+            // Height of the row: the field (and its URI line) on the right,
+            // the label and its hint lines on the left.
+            const rightHeight = fieldHeight + PT.fieldGap + (hasUri ? 11 : 0);
+            const leftHeight = hintLines.length
+                ? PT.fontSize + 3 + hintLines.length * PT.hintLineHeight + 2 + PT.fieldGap
+                : 0;
+            const rowHeight = Math.max(rightHeight, leftHeight);
+
+            ensureSpace(rowHeight);
+            const rowTop = cursorY;
 
             // Label — baseline aligned near the top of the field
             page.drawText(key, {
                 x: PT.margin,
-                y: fromTop(cursorY + PT.fontSize + 3),
+                y: fromTop(rowTop + PT.fontSize + 3),
                 size: PT.fontSize,
                 font: fontBold,
                 color: black
             });
 
+            // Hint lines beneath the label
+            hintLines.forEach((line, i) => {
+                page.drawText(line, {
+                    x: PT.margin,
+                    y: fromTop(rowTop + PT.fontSize + 3 + (i + 1) * PT.hintLineHeight),
+                    size: PT.hintFontSize,
+                    font: font,
+                    color: gray
+                });
+            });
+
             // Fillable text field — positioned with bottom-left in pdf-lib coords
-            const fieldBottomY = fromTop(cursorY + fieldHeight);
+            const fieldBottomY = fromTop(rowTop + fieldHeight);
             const uniqueName = `field_${fieldCounter++}`;
 
             const textField = form.createTextField(uniqueName);
@@ -190,23 +253,20 @@ export async function downloadMetadataPDF() {
 
             if (value && value.trim()) {
                 textField.setText(value);
-            } else if (hint) {
-                textField.setText(hint);
             }
-
-            cursorY += fieldHeight + PT.fieldGap;
 
             // Authority URI (read-only display, when present)
             if (hasUri) {
                 page.drawText(uri.trim(), {
                     x: PT.fieldX,
-                    y: fromTop(cursorY + 7),
+                    y: fromTop(rowTop + fieldHeight + PT.fieldGap + 7),
                     size: 7,
                     font: fontMono,
                     color: gray
                 });
-                cursorY += 11;
             }
+
+            cursorY = rowTop + rowHeight;
         };
 
         // ---- Title ----

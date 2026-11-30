@@ -43,9 +43,12 @@ export function getSubjectKindCrm(kindId) {
  *
  * Optional descriptors:
  *  - `authority`: drives the optional authority-URI input ({ kind, label, placeholder }).
- *  - `crm`: the CIDOC CRM property path this field maps to (drives the crosswalk
- *    and a future RDF exporter). Fields without a `crm` default to P3 has note.
- *    See https://meshnotes.org/spec/metadata/v1/ for the full crosswalk.
+ *  - `crm`: the CIDOC CRM property path this field maps to, as written in the
+ *    crosswalk of https://meshnotes.org/spec/metadata/v1/ (§6), for a future
+ *    RDF exporter. No code reads it yet, and nothing is exported from it.
+ *    Fields without a `crm` default to P3 has note. tests/metadata-spec.test.js
+ *    keeps these paths, the subject kinds and the authority fields in step
+ *    with the specification.
  *
  * All fields are optional — a blank field simply carries an empty value.
  */
@@ -120,11 +123,11 @@ export const TEMPLATES = {
                 fields: [
                     { id: 'image_preprocessing', label: 'Image Preprocessing', hint: 'Only in exceptional cases' },
                     { id: 'processing_operator', label: 'Processing Operator', hint: 'Name(s), role(s), contact if needed', crm: 'processing event → P14 carried out by → E21 Person' },
-                    { id: 'software', label: 'Software(s)', hint: '', crm: 'processing event → used software → D14 Software' },
+                    { id: 'software', label: 'Software(s)', hint: '', crm: 'processing event → L23 used software or firmware → D14 Software' },
                     { id: 'versions', label: 'Version(s)', hint: '' },
                     { id: 'algorithm_parameters', label: 'Algorithm Parameters', hint: 'Not needed if processing report is available', multiline: true },
                     { id: 'workflow_description', label: 'Workflow Description', hint: 'Not needed if processing report is available', multiline: true },
-                    { id: 'model_details', label: 'Model Details', hint: 'Coordinate system, scale, units, mesh density, texture resolution, file formats', multiline: true, crm: 'P3 has note (on D9 Data Object)' },
+                    { id: 'model_details', label: 'Model Details', hint: 'Coordinate system, scale, units, mesh density, texture resolution, file formats', multiline: true, crm: 'P3 has note (on the D9 Data Object)' },
                     { id: 'postprocessing_information', label: 'Postprocessing Information', hint: 'Versions, iterations, changes during/after processing', multiline: true },
                     { id: 'quality_summary', label: 'Quality Summary', hint: 'e.g., polygon count, RMS error, completeness estimate, texture resolution', multiline: true },
                     { id: 'additional_notes', label: 'Additional Notes', hint: '', multiline: true }
@@ -146,7 +149,7 @@ export const TEMPLATES = {
                 id: 'legal',
                 title: 'Legal',
                 fields: [
-                    { id: 'project_lead', label: 'Project Lead', hint: 'Name(s), role(s), contact if needed', crm: 'project → P14 carried out by → E21 Person' },
+                    { id: 'project_lead', label: 'Project Lead', hint: 'Name(s), role(s), contact if needed', crm: 'project activity → P14 carried out by → E21 Person' },
                     { id: 'funding', label: 'Funding', hint: 'If applicable' },
                     { id: 'copyright', label: 'Copyright', hint: 'If applicable', crm: 'subject → P104 is subject to → E30 Right' },
                     { id: 'acknowledgments', label: 'Acknowledgments', hint: 'If applicable', multiline: true }
@@ -221,17 +224,38 @@ export function getFieldDefinition(templateId, sectionId, fieldId) {
     return field || null;
 }
 
+// Members normalizeMetadata reads itself, per level. Every other member is
+// carried over unchanged, as the metadata specification asks of a consumer
+// (§2, §8: preserve unknown members on round-trip), so a block written by a
+// later MeshNotes, or extended by another tool, loses nothing here.
+const KNOWN_BLOCK_KEYS = new Set(['dcterms:conformsTo', 'template', 'subjectKind', 'meshnotes:subjectKind', 'sections']);
+const KNOWN_SECTION_KEYS = new Set(['id', 'title', 'label', 'fields', 'customFields']);
+const KNOWN_FIELD_KEYS = new Set(['id', 'label', 'key', 'value', 'uri']);
+
+// Copies the members of `from` that are not in `known` onto `to`, without
+// overwriting anything `to` already has.
+function copyUnknownMembers(from, to, known) {
+    if (!from || typeof from !== 'object') return;
+    for (const [key, value] of Object.entries(from)) {
+        if (known.has(key) || Object.prototype.hasOwnProperty.call(to, key)) continue;
+        to[key] = (value !== null && typeof value === 'object') ? JSON.parse(JSON.stringify(value)) : value;
+    }
+}
+
 /**
  * Normalizes any metadata object (current or legacy) into the current
  * id-keyed structure, preserving all values.
  *
  * Legacy files (pre-2a) keyed sections by their English title and fields by
  * their English label (the old `key`). This maps those back to stable ids via
- * the template. Any section or field that cannot be matched is preserved as a
- * custom field so that no user data is ever lost. New (id-keyed) files pass
- * through unchanged apart from being completed against the current template.
- * The conformance target and subject kind are preserved when present and
- * defaulted otherwise.
+ * the template; a legacy field that cannot be matched is preserved as a
+ * custom field. A field that carries an `id` this template does not know (a
+ * field added by a later version, spec §8) stays a field with that id. An
+ * unknown section is kept as a section of its own. Members this function does
+ * not know, at every level, are carried over unchanged, so no user data is
+ * ever lost. New (id-keyed) files pass through unchanged apart from being
+ * completed against the current template. The conformance target and subject
+ * kind are preserved when present and defaulted otherwise.
  *
  * @param {object} raw - A metadata object in any version's shape
  * @returns {object} A metadata object in the current structure
@@ -251,24 +275,54 @@ export function normalizeMetadata(raw) {
 
     const template = TEMPLATES[templateId];
 
-    const pushCustom = (targetSection, label, value, uri) => {
+    const pushCustom = (targetSection, label, value, uri, rawEntry) => {
         if (!targetSection.customFields) targetSection.customFields = [];
         const entry = { label: label || 'Field', value: value || '' };
         if (uri) entry.uri = uri;
+        copyUnknownMembers(rawEntry, entry, KNOWN_FIELD_KEYS);
         targetSection.customFields.push(entry);
+    };
+
+    // Places one raw field into a result section: onto the matching template
+    // field; as a field of its own when it carries an id the template does not
+    // know; as a custom field when it is a legacy label-keyed field without a
+    // match.
+    const placeField = (target, tplSection, rawField) => {
+        let fieldId = rawField.id;
+        if (!fieldId && tplSection) {
+            const label = rawField.label || rawField.key;
+            const tplField = tplSection.fields.find(f => f.label === label || f.id === label);
+            fieldId = tplField ? tplField.id : null;
+        }
+
+        const value = rawField.value || '';
+        const uri = rawField.uri;
+
+        const tf = fieldId ? target.fields.find(f => f.id === fieldId) : null;
+        if (tf) {
+            tf.value = value;
+            if (uri) tf.uri = uri;
+            copyUnknownMembers(rawField, tf, KNOWN_FIELD_KEYS);
+        } else if (rawField.id) {
+            const kept = { id: rawField.id, label: rawField.label || rawField.id, value };
+            if (uri) kept.uri = uri;
+            copyUnknownMembers(rawField, kept, KNOWN_FIELD_KEYS);
+            target.fields.push(kept);
+        } else {
+            pushCustom(target, rawField.label || rawField.key, value, uri, rawField);
+        }
     };
 
     for (const rawSection of raw.sections) {
         // Match section by stable id first, then by title/label (legacy).
-        let target = result.sections.find(s =>
+        const target = result.sections.find(s =>
             (rawSection.id && s.id === rawSection.id) ||
             (rawSection.title && s.title === rawSection.title) ||
             (rawSection.label && s.title === rawSection.label)
         );
 
         if (!target) {
-            // Unknown section: preserve everything as a standalone section of
-            // custom fields so nothing is lost.
+            // Unknown section: keep it as a section of its own so nothing is lost.
             const preserved = {
                 id: rawSection.id || 'imported_' + (rawSection.title || rawSection.label || 'section')
                     .toString().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, ''),
@@ -276,46 +330,28 @@ export function normalizeMetadata(raw) {
                 fields: [],
                 customFields: []
             };
-            for (const rf of (rawSection.fields || [])) {
-                pushCustom(preserved, rf.label || rf.key || rf.id, rf.value, rf.uri);
-            }
+            for (const rf of (rawSection.fields || [])) placeField(preserved, null, rf);
             for (const cf of (rawSection.customFields || [])) {
-                pushCustom(preserved, cf.label || cf.key, cf.value, cf.uri);
+                pushCustom(preserved, cf.label || cf.key, cf.value, cf.uri, cf);
             }
+            copyUnknownMembers(rawSection, preserved, KNOWN_SECTION_KEYS);
             result.sections.push(preserved);
             continue;
         }
 
         const tplSection = template.sections.find(s => s.id === target.id) || null;
 
-        for (const rawField of (rawSection.fields || [])) {
-            // Resolve the field id: explicit id, else map label/key -> id.
-            let fieldId = rawField.id;
-            if (!fieldId && tplSection) {
-                const label = rawField.label || rawField.key;
-                const tplField = tplSection.fields.find(f => f.label === label || f.id === label);
-                fieldId = tplField ? tplField.id : null;
-            }
-
-            const value = rawField.value || '';
-            const uri = rawField.uri;
-
-            const tf = fieldId ? target.fields.find(f => f.id === fieldId) : null;
-            if (tf) {
-                tf.value = value;
-                if (uri) tf.uri = uri;
-            } else {
-                // Unmatched template field -> preserve as custom.
-                pushCustom(target, rawField.label || rawField.key || rawField.id, value, uri);
-            }
-        }
+        for (const rawField of (rawSection.fields || [])) placeField(target, tplSection, rawField);
 
         // Carry custom fields (legacy `key` -> `label`).
         for (const cf of (rawSection.customFields || [])) {
-            pushCustom(target, cf.label || cf.key, cf.value, cf.uri);
+            pushCustom(target, cf.label || cf.key, cf.value, cf.uri, cf);
         }
+
+        copyUnknownMembers(rawSection, target, KNOWN_SECTION_KEYS);
     }
 
+    copyUnknownMembers(raw, result, KNOWN_BLOCK_KEYS);
     return result;
 }
 

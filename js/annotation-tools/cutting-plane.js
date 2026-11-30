@@ -22,6 +22,13 @@ const INTERSECTION_COLOR = 0xFF4444;
 const INTERSECTION_LINE_WIDTH = 3;
 const SNAP_ANGLE_DEG = 15;
 
+// A plane spawned while the view lies within this angle of a world axis snaps
+// onto that axis exactly. After a click on a view axis of the gizmo the camera
+// is on the axis to within 1e-14° for the side views and 6e-5° for Top and
+// Bottom (OrbitControls never looks exactly straight down); a view orbited by
+// hand practically never comes this close.
+const AXIS_SNAP_TOLERANCE_DEG = 0.01;
+
 // Endpoint welding tolerance for contour chaining, expressed as a fraction of the
 // model's largest absolute coordinate magnitude. Two intersection endpoints closer
 // together than this are treated as the same contour node. See chainSegments2D().
@@ -36,7 +43,13 @@ let planeGroup = null;          // THREE.Group holding plane mesh + outline
 let planeMesh = null;           // The semi-transparent plane mesh
 let planeOutline = null;        // Wireframe outline of the plane
 let intersectionLines = null;   // THREE.LineSegments showing the cut preview
-let planeNormal = new THREE.Vector3(0, 0, 1);  // Current plane normal
+// Full orientation of the plane. Local X and Y span the plane and are the right
+// and up axes of the profile drawing; local Z is the normal, pointing to the
+// side the plane was spawned from. Taken from the camera at spawn and only ever
+// rotated as a whole afterwards, so the drawing axes never depend on how the
+// normal happens to be parametrised.
+let planeQuat = new THREE.Quaternion();
+let planeNormal = new THREE.Vector3(0, 0, 1);  // Current plane normal (local Z of planeQuat)
 let planeCenter = new THREE.Vector3(0, 0, 0);  // Current plane center position
 let planeSize = 1;              // Plane size (based on model bounding box)
 let weldTolerance = 1e-6;       // Absolute endpoint weld radius, in world units
@@ -48,17 +61,19 @@ let isSwinging = false;
 let dragStartMouse = new THREE.Vector2();
 let dragStartPlaneCenter = new THREE.Vector3();
 let rotateStartMouse = new THREE.Vector2();
-let rotateStartNormal = new THREE.Vector3();
+let rotateStartQuat = new THREE.Quaternion();
 let rotateStartUp = new THREE.Vector3();
 let rotateStartRight = new THREE.Vector3();
 let swingStartMouse = new THREE.Vector2();
-let swingStartNormal = new THREE.Vector3();
+let swingStartQuat = new THREE.Quaternion();
 
 // ============ Public API ============
 
 /**
  * Spawn a cutting plane in the scene, aligned to the current camera view.
- * The plane is perpendicular to the camera's viewing direction.
+ * The plane takes the camera's orientation: it is perpendicular to the viewing
+ * direction, and its right and up axes are the screen's. A view lying on a
+ * world axis (as after a click on a view axis of the gizmo) is snapped exactly.
  */
 export function spawnCuttingPlane() {
     if (planeGroup) {
@@ -88,9 +103,9 @@ export function spawnCuttingPlane() {
         1e-6
     ) * WELD_TOLERANCE_FACTOR;
 
-    // Get camera forward direction (the plane normal)
-    const camera = state.camera;
-    planeNormal.set(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+    // Take the plane's orientation from the camera, snapped onto a world axis
+    // when the view lies on one
+    planeOrientationFromCamera(state.camera.quaternion, planeQuat);
     planeCenter.copy(center);
 
     // Create plane group
@@ -236,7 +251,7 @@ export function onCuttingPlanePointerDown(e) {
         isDragging = false;
         isSwinging = false;
         rotateStartMouse.set(e.clientX, e.clientY);
-        rotateStartNormal.copy(planeNormal);
+        rotateStartQuat.copy(planeQuat);
         // Compute local axes for rotation
         const camera = state.camera;
         rotateStartUp.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
@@ -246,13 +261,13 @@ export function onCuttingPlanePointerDown(e) {
         return true;
     }
 
-    // Ctrl/Cmd + left button → swing (rotate around world vertical axis)
+    // Ctrl/Cmd + left button → swing (rotate around the plane's own up axis)
     if (e.button === 0 && (e.ctrlKey || e.metaKey)) {
         isSwinging = true;
         isDragging = false;
         isRotating = false;
         swingStartMouse.set(e.clientX, e.clientY);
-        swingStartNormal.copy(planeNormal);
+        swingStartQuat.copy(planeQuat);
         state.controls.enabled = false;
         e.preventDefault();
         return true;
@@ -357,14 +372,11 @@ function _handleRotateMove(e) {
     const dy = e.clientY - rotateStartMouse.y;
     const sensitivity = 0.005;
 
-    // Rotate normal around screen-space axes
+    // Rotate the whole plane around the screen-space axes captured at drag start
     const rotY = new THREE.Quaternion().setFromAxisAngle(rotateStartUp, -dx * sensitivity);
     const rotX = new THREE.Quaternion().setFromAxisAngle(rotateStartRight, -dy * sensitivity);
 
-    planeNormal.copy(rotateStartNormal);
-    planeNormal.applyQuaternion(rotY);
-    planeNormal.applyQuaternion(rotX);
-    planeNormal.normalize();
+    planeQuat.copy(rotateStartQuat).premultiply(rotY).premultiply(rotX).normalize();
 
     _orientPlane();
     updateIntersectionPreview();
@@ -375,15 +387,12 @@ function _handleSwingMove(e) {
     const sensitivity = 0.005;
     const angle = dx * sensitivity;
 
-    // Compute the plane's local up axis from its starting orientation.
-    // This is the axis the left/right edges pivot around.
-    const localUp = new THREE.Vector3(0, 1, 0);
-    const startQuat = new THREE.Quaternion();
-    startQuat.setFromUnitVectors(new THREE.Vector3(0, 0, 1), swingStartNormal);
-    localUp.applyQuaternion(startQuat).normalize();
+    // The plane's own up axis at drag start: the axis the left/right edges
+    // pivot around.
+    const localUp = new THREE.Vector3(0, 1, 0).applyQuaternion(swingStartQuat).normalize();
 
     const swingQuat = new THREE.Quaternion().setFromAxisAngle(localUp, angle);
-    planeNormal.copy(swingStartNormal).applyQuaternion(swingQuat).normalize();
+    planeQuat.copy(swingStartQuat).premultiply(swingQuat).normalize();
 
     _orientPlane();
     updateIntersectionPreview();
@@ -392,17 +401,105 @@ function _handleSwingMove(e) {
 // ============ Internal: Plane Geometry ============
 
 function _orientPlane() {
+    // The normal is the local Z of the plane's orientation
+    planeNormal.set(0, 0, 1).applyQuaternion(planeQuat).normalize();
+
     if (!planeGroup) return;
 
     // Position the group at the plane center
     planeGroup.position.copy(planeCenter);
 
-    // Orient the plane so its face normal matches planeNormal
-    // PlaneGeometry faces along +Z by default
-    const quaternion = new THREE.Quaternion();
-    quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), planeNormal);
+    // PlaneGeometry faces along +Z, so the orientation applies unchanged
+    planeGroup.quaternion.copy(planeQuat);
+}
 
-    planeGroup.quaternion.copy(quaternion);
+// ============ Plane Orientation ============
+
+/**
+ * Returns the signed world axis nearest to a unit vector when the vector lies
+ * within tolRad of it, otherwise null.
+ * @param {THREE.Vector3} v unit vector
+ * @param {number} tolRad
+ * @returns {THREE.Vector3|null}
+ */
+export function nearestWorldAxis(v, tolRad) {
+    let i = 0;
+    for (let k = 1; k < 3; k++) {
+        if (Math.abs(v.getComponent(k)) > Math.abs(v.getComponent(i))) i = k;
+    }
+    const axis = new THREE.Vector3();
+    axis.setComponent(i, v.getComponent(i) < 0 ? -1 : 1);
+    // atan2 of |cross| and dot stays accurate for tiny angles, where acos does not
+    const angle = Math.atan2(new THREE.Vector3().crossVectors(v, axis).length(), v.dot(axis));
+    return angle <= tolRad ? axis : null;
+}
+
+/**
+ * Orientation of a newly spawned plane: the camera's own orientation. The
+ * plane lies perpendicular to the view, its local X and Y are the screen's
+ * right and up, and its local Z (the normal) points back at the viewer.
+ *
+ * The rotation within the plane is deliberately not derived from the normal
+ * alone. The shortest-arc rotation from +Z to the normal used before is
+ * undefined for a normal along -Z (the Front view): there the last decimals of
+ * the view direction decided how far the plane, and with it every slope in the
+ * exported profile, was turned.
+ *
+ * When the view lies within AXIS_SNAP_TOLERANCE_DEG of a world axis, the
+ * normal is set to that axis exactly, and so is the right axis if it lies as
+ * close to one; otherwise the right axis is only made perpendicular to the
+ * snapped normal.
+ *
+ * @param {THREE.Quaternion} cameraQuaternion
+ * @param {THREE.Quaternion} [target]
+ * @returns {THREE.Quaternion}
+ */
+export function planeOrientationFromCamera(cameraQuaternion, target = new THREE.Quaternion()) {
+    target.copy(cameraQuaternion).normalize();
+
+    const tol = THREE.MathUtils.degToRad(AXIS_SNAP_TOLERANCE_DEG);
+    const normal = nearestWorldAxis(new THREE.Vector3(0, 0, 1).applyQuaternion(target), tol);
+    if (!normal) return target;
+
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(target);
+    right.addScaledVector(normal, -right.dot(normal)).normalize();
+    const snappedRight = nearestWorldAxis(right, tol);
+    if (snappedRight) right.copy(snappedRight);
+
+    const up = new THREE.Vector3().crossVectors(normal, right);
+    return target.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, normal));
+}
+
+/**
+ * Whether the camera looks at the back of the plane, the side its normal points
+ * away from. A perspective camera is judged by where it stands, an
+ * orthographic one by its viewing direction.
+ * @param {THREE.Camera} camera
+ * @param {THREE.Vector3} planePoint any point on the plane
+ * @param {THREE.Vector3} normal
+ * @returns {boolean}
+ */
+export function isViewingBackSide(camera, planePoint, normal) {
+    if (camera.isOrthographicCamera) {
+        const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+        return forward.dot(normal) > 0;
+    }
+    return new THREE.Vector3().subVectors(camera.position, planePoint).dot(normal) < 0;
+}
+
+/**
+ * Right and up axes of the profile drawing. From the front these are the
+ * plane's local X and Y. From the back the drawing is the mirror image, as
+ * when looking at the other face of a section: right flips, up stays.
+ * @param {THREE.Quaternion} planeQuaternion
+ * @param {boolean} fromBack
+ * @returns {{uAxis: THREE.Vector3, vAxis: THREE.Vector3}}
+ */
+export function profileAxes(planeQuaternion, fromBack) {
+    const uAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(planeQuaternion).normalize();
+    const vAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(planeQuaternion).normalize();
+    if (fromBack) uAxis.negate();
+    return { uAxis, vAxis };
 }
 
 // ============ Triangle-Plane Intersection ============
@@ -557,24 +654,12 @@ export function updateIntersectionPreview() {
  * Returns 2D segments plus bounding info.
  */
 function projectTo2D(segments) {
-    // Build local coordinate system on the plane, respecting yaw.
-    // Use the plane group's actual local axes so the 2D output
-    // reflects how the user oriented the plane visually.
-    let uAxis, vAxis;
-
-    if (planeGroup) {
-        // PlaneGeometry local X = right, local Y = up
-        uAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(planeGroup.quaternion).normalize();
-        vAxis = new THREE.Vector3(0, 1, 0).applyQuaternion(planeGroup.quaternion).normalize();
-    } else {
-        // Fallback: derive from normal (no yaw)
-        const up = new THREE.Vector3(0, 1, 0);
-        if (Math.abs(planeNormal.dot(up)) > 0.99) {
-            up.set(1, 0, 0);
-        }
-        uAxis = new THREE.Vector3().crossVectors(up, planeNormal).normalize();
-        vAxis = new THREE.Vector3().crossVectors(planeNormal, uAxis).normalize();
-    }
+    // Drawing axes: the plane's own right and up, as seen from the side the
+    // camera is on at extraction (mirrored left-right when that is the back).
+    const { uAxis, vAxis } = profileAxes(
+        planeQuat,
+        isViewingBackSide(state.camera, planeCenter, planeNormal)
+    );
 
     let minU = Infinity, maxU = -Infinity;
     let minV = Infinity, maxV = -Infinity;

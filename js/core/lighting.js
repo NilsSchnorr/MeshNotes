@@ -349,6 +349,7 @@ export function resetAllSettings() {
     state.platePngWidth = 4000;
     state.platePdfDpi = 300;
     state.plateCellShape = 'net';
+    state.plateProjection = 'third';
     state.surveyLockImported = SURVEY_SETTING_DEFAULTS.lockImported;
     state.surveyLabelsOffAbove = SURVEY_SETTING_DEFAULTS.labelsOffAbove;
     state.surveyResidualWarn = SURVEY_SETTING_DEFAULTS.residualWarn;
@@ -401,6 +402,7 @@ export function resetAllSettings() {
     dom.settingsPlatePngWidth.value = '4000';
     dom.settingsPlatePdfDpi.value = '300';
     dom.settingsPlateCellShape.value = 'net';
+    dom.settingsPlateProjection.value = 'third';
     dom.settingsSurveyLockImported.checked = SURVEY_SETTING_DEFAULTS.lockImported;
     dom.settingsSurveyLabelsOffAbove.value = String(SURVEY_SETTING_DEFAULTS.labelsOffAbove);
     dom.settingsSurveyResidualWarn.value = String(SURVEY_SETTING_DEFAULTS.residualWarn);
@@ -530,6 +532,16 @@ export function setPlateCellShape(value) {
     state.plateCellShape = shape;
     localStorage.setItem('meshnotes_plateCellShape', shape);
     dom.settingsPlateCellShape.value = shape;
+}
+
+export function setPlateProjection(value) {
+    // Third-angle is the default; anything but 'first' resolves to it, so an
+    // unknown stored value never leaves the select blank. Read by
+    // getPlateFraming() for the plate export and the report's Axis Views page.
+    const projection = value === 'first' ? 'first' : 'third';
+    state.plateProjection = projection;
+    localStorage.setItem('meshnotes_plateProjection', projection);
+    dom.settingsPlateProjection.value = projection;
 }
 
 // ============ Survey Import Settings ============

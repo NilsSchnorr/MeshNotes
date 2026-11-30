@@ -42,7 +42,10 @@ export function initViewHelper() {
     // Click on ViewHelper axes to animate camera
     vhCanvas.addEventListener('pointerup', (event) => {
         if (state.viewHelper.handleClick(event)) {
-            // ViewHelper handles the camera animation
+            // ViewHelper handles the camera animation. Drop what is left of the
+            // last orbit first, or the damping would carry the camera off the
+            // axis again once the animation ends.
+            flushOrbitInertia(state.controls);
         }
     });
 
@@ -148,6 +151,80 @@ export function updateViewHelperLabels() {
             }
         }
     });
+}
+
+// ============ ViewHelper Animation ============
+
+/**
+ * Advances a running ViewHelper animation by one frame (called from the render
+ * loop). When it ends, the camera is put exactly onto the axis: the ViewHelper
+ * stops about 0.006° short for Top and Bottom, and a cutting plane spawned from
+ * the view is meant to lie exactly on the axis.
+ * @param {number} delta seconds since the last frame
+ */
+export function updateViewHelper(delta) {
+    const vh = state.viewHelper;
+    if (!vh || !vh.animating) return;
+
+    vh.update(delta);
+
+    if (!vh.animating) {
+        landCameraOnAxis(state.camera, state.controls.target);
+        // Turn the camera back to the target right away, not only at the next
+        // frame, so a plane spawned in between already sees the final view.
+        state.controls.update();
+    }
+}
+
+/**
+ * Moves the camera onto the world axis nearest to its current direction from
+ * the orbit target, keeping its distance. Meant only for the end of a
+ * ViewHelper animation, which always stops next to an axis. The orientation
+ * follows at the next controls.update(), which turns the camera to the target.
+ * @param {THREE.Camera} camera
+ * @param {THREE.Vector3} target
+ */
+export function landCameraOnAxis(camera, target) {
+    const offset = new THREE.Vector3().subVectors(camera.position, target);
+    const radius = offset.length();
+    if (radius === 0) return;
+
+    let i = 0;
+    for (let k = 1; k < 3; k++) {
+        if (Math.abs(offset.getComponent(k)) > Math.abs(offset.getComponent(i))) i = k;
+    }
+    const axis = new THREE.Vector3();
+    axis.setComponent(i, offset.getComponent(i) < 0 ? -1 : 1);
+
+    camera.position.copy(target).addScaledVector(axis, radius);
+}
+
+/**
+ * Discards the orbit, pan and zoom still pending in OrbitControls' damping,
+ * without moving the camera. With damping on, a drag keeps turning the camera
+ * for a few seconds after release; OrbitControls has no call to stop that, so
+ * one update() consumes it undamped and the pose is then restored.
+ * @param {OrbitControls} controls
+ */
+export function flushOrbitInertia(controls) {
+    const cam = controls.object;
+    const position = cam.position.clone();
+    const quaternion = cam.quaternion.clone();
+    const target = controls.target.clone();
+    const zoom = cam.zoom;
+    const damping = controls.enableDamping;
+
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = damping;
+
+    cam.position.copy(position);
+    cam.quaternion.copy(quaternion);
+    controls.target.copy(target);
+    if (cam.zoom !== zoom) {
+        cam.zoom = zoom;
+        cam.updateProjectionMatrix();
+    }
 }
 
 // ============ Camera Toggle ============

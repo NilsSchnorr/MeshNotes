@@ -16,6 +16,10 @@ import { clearBoxEditState, restoreToolHelp } from '../ui/tool-help.js';
 //   group.modified       absent = name and colour unchanged since creation;
 //                        set when either changes, so a merge can take the
 //                        newer name and colour (import-json.js)
+//   group.autoCreated    session only, never exported: the Default group
+//                        MeshNotes made for the session (newDefaultGroup),
+//                        until a group from an imported file is merged into
+//                        it; see takesImportedGroupUuid()
 
 // Late-bound references
 let _openGroupPopup = null;
@@ -36,18 +40,48 @@ export function setGroupCallbacks({ openGroupPopup, openAnnotationPopupForEdit, 
     _onListUpdated = onListUpdated;
 }
 
+/**
+ * The Default group a session starts with (at start-up and after every
+ * Clear). It is marked autoCreated, so an import that matches it by name can
+ * give it the file's uuid while it is still untouched (takesImportedGroupUuid).
+ * @returns {object}
+ */
+export function newDefaultGroup() {
+    return {
+        id: generateInternalId(),
+        uuid: generateUUID(),
+        name: 'Default',
+        color: '#EDC040',
+        visible: true,
+        opacity: 1.0,
+        autoCreated: true
+    };
+}
+
 export function createDefaultGroup() {
     if (state.groups.length === 0) {
-        state.groups.push({
-            id: generateInternalId(),
-            uuid: generateUUID(),
-            name: 'Default',
-            color: '#EDC040',
-            visible: true,
-            opacity: 1.0
-        });
+        state.groups.push(newDefaultGroup());
         updateGroupsList();
     }
+}
+
+/**
+ * Whether a local group that a group of an imported file matched by name
+ * takes that group's uuid. Only the Default group MeshNotes made for the
+ * session (autoCreated) does, and only while it is untouched: no annotation
+ * in it, no annotation's group history naming its uuid (that entry would
+ * lose its group), and name and colour never changed (no modified).
+ * Visibility, opacity and the sidebar flags do not count: they stay local in
+ * every merge. Without this, an import into a new session followed by an
+ * export gave the file's Default group the session's fresh uuid every time.
+ * @param {object} group - the local group
+ * @param {object[]} annotations - state.annotations
+ * @returns {boolean}
+ */
+export function takesImportedGroupUuid(group, annotations) {
+    if (!group || group.autoCreated !== true || group.modified) return false;
+    return !(annotations || []).some(a => a.groupId === group.id ||
+        (a.groupVersions || []).some(v => v && v.groupUuid === group.uuid));
 }
 
 export function openGroupPopup(group = null) {

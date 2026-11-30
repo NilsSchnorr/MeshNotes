@@ -1,8 +1,8 @@
 // js/main.js - Application entry point
 import { state, dom, initDomReferences, APP_VERSION } from './state.js';
 import { initScene, initControls, addGrid, onWindowResize } from './core/scene.js';
-import { initCameras, initViewHelper, updateViewHelperLabels } from './core/camera.js';
-import { initLighting, updateLightFromCamera, setBackgroundColor, setMeasurementUnit, setScreenshotQuality, setPlatePngWidth, setPlatePdfDpi, setPlateCellShape, setCalloutEnabled, restoreSurveySettings } from './core/lighting.js';
+import { initCameras, initViewHelper, updateViewHelperLabels, updateViewHelper } from './core/camera.js';
+import { initLighting, updateLightFromCamera, setBackgroundColor, setMeasurementUnit, setScreenshotQuality, setPlatePngWidth, setPlatePdfDpi, setPlateCellShape, setPlateProjection, setCalloutEnabled, restoreSurveySettings } from './core/lighting.js';
 import { setUpdateModelInfoDisplay, onceModelSetupComplete, setModelHashReadyCallback, setModelReplacedCallback, loadModel, loadOBJModel, loadPLYModel, loadSTLModel } from './core/model-loader.js';
 import { createDefaultGroup, updateGroupsList, setGroupCallbacks, initGroupsEventDelegation, deselectAnnotation } from './annotation-tools/groups.js';
 import { updateModelInfoDisplay, openAnnotationPopup, openAnnotationPopupForEdit } from './annotation-tools/data.js';
@@ -199,9 +199,7 @@ function animate() {
         // Update ViewHelper animation
         if (state.viewHelper) {
             const delta = state.clock.getDelta();
-            if (state.viewHelper.animating) {
-                state.viewHelper.update(delta);
-            }
+            updateViewHelper(delta);
         }
     } catch (error) {
         _renderLoopHalted = true;
@@ -570,6 +568,11 @@ function loadSavedSettings() {
     const savedPlateCellShape = localStorage.getItem('meshnotes_plateCellShape');
     if (savedPlateCellShape) {
         setPlateCellShape(savedPlateCellShape);
+    }
+
+    const savedPlateProjection = localStorage.getItem('meshnotes_plateProjection');
+    if (savedPlateProjection) {
+        setPlateProjection(savedPlateProjection);
     }
 
     const savedPlatePdfDpi = localStorage.getItem('meshnotes_platePdfDpi');

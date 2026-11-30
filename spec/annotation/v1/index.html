@@ -43,6 +43,7 @@
     <dt>JSON Schema</dt><dd><a href="https://meshnotes.org/spec/annotation/v1/schema.json">https://meshnotes.org/spec/annotation/v1/schema.json</a></dd>
     <dt>JSON-LD context</dt><dd><a href="https://meshnotes.org/ns/context-v1.jsonld">https://meshnotes.org/ns/context-v1.jsonld</a></dd>
     <dt>Selector specification</dt><dd><a href="https://meshnotes.org/spec/selector/v1/">https://meshnotes.org/spec/selector/v1/</a></dd>
+    <dt>Metadata specification</dt><dd><a href="https://meshnotes.org/spec/metadata/v1/">https://meshnotes.org/spec/metadata/v1/</a></dd>
     <dt>Term namespace</dt><dd><code>https://meshnotes.org/ns/</code> (prefix <code>meshnotes:</code>)</dd>
     <dt>Editor</dt><dd>Nils Schnorr (<a href="https://orcid.org/0009-0003-7750-2818">0009-0003-7750-2818</a>), Department of Classical Archaeology, Saarland University</dd>
     <dt>Date</dt><dd>2026-06-11</dd>
@@ -63,7 +64,7 @@ This document specifies the JSON-LD document that MeshNotes produces and consume
 The format is W3C Web Annotation at its core, extended in two controlled ways. First, the geometry of each annotation is identified by a <strong>MeshNotes 3D selector</strong>, defined in the companion <a href="https://meshnotes.org/spec/selector/v1/">MeshNotes 3D Selector Specification</a> [SEL]; that document is normative for everything inside an annotation's <code>selector</code>, including the coordinate frame, WKT notation, CRS handling and model-binding hash, and is not repeated here. Second, MeshNotes-specific information that the W3C model does not cover is carried under the <code>meshnotes:</code> namespace, resolved through the JSON-LD context at <code>https://meshnotes.org/ns/context-v1.jsonld</code>.
 </p>
 <p>
-The design goal is interoperability: a consumer that understands only the W3C Web Annotation Data Model can read every annotation, its target, its bodies and its grouping, and ignore the <code>meshnotes:</code> extensions; a consumer that understands the extensions additionally recovers the full editing state for a faithful round-trip. The format is designed to be cleanly mappable to CIDOC CRM and ingestible by infrastructure such as NFDI4Objects, though it emits neither RDF nor LIDO directly in this version.
+The design goal is interoperability: a consumer that understands only the W3C Web Annotation Data Model can read every annotation, its target, its bodies and its grouping, and ignore the <code>meshnotes:</code> extensions; a consumer that understands the extensions additionally recovers the full editing state for a faithful round-trip. The format is designed to remain mappable to CIDOC CRM and ingestible by infrastructure such as NFDI4Objects; it emits neither RDF nor LIDO directly in this version. A CIDOC CRM crosswalk is defined for the metadata block ([META] §5–§6); for the annotations themselves, this version gives only the mapping of their authors (§6.1). (Clarified 2026-11-30: earlier wording called the format cleanly mappable to CIDOC CRM without defining such a mapping for the annotations.)
 </p>
 
 <h2>2. Namespaces and conformance</h2>
@@ -282,7 +283,7 @@ Annotations are organised into named, colour-coded groups. Group definitions are
 <code>modelInfo</code> carries free-text notes about the model as a whole. It is shaped as a W3C <code>Annotation</code> with <code>"motivation": "describing"</code> and a <code>body</code> array of <code>TextualBody</code> entries identical in structure to §6, but it has no geometric <code>target</code> — it describes the model rather than a region of it.
 </p>
 <p>
-<code>metadata</code> carries the structured meta- and paradata report (project, capture, reference, processing, paradata and legal information). Its internal field structure is producer-defined and is treated as an open object by this version of the format; a consumer <span class="rfc">may</span> preserve it verbatim on round-trip and <span class="rfc">should not</span> reject unknown members within it. A future version may give this block a normative schema and a CIDOC CRM / LIDO crosswalk.
+<code>metadata</code> carries the structured meta- and paradata report (project, capture, reference, processing, paradata and legal information). Its members, its JSON Schema and its CIDOC CRM crosswalk (with LIDO elements) are defined by the MeshNotes Metadata Format Specification [META], which the block names through its own <code>dcterms:conformsTo</code>; this specification does not restate them. For this format the block is an open object: a consumer <span class="rfc">may</span> preserve it verbatim on round-trip and <span class="rfc">should not</span> reject unknown members within it. (Erratum 2026-11-30: earlier wording called the block's structure producer-defined and left a schema and a CIDOC CRM / LIDO crosswalk to a future version; [META] defines both.)
 </p>
 <p class="note">
 The JSON-LD context declares <code>metadata</code> a JSON literal (<code>"@type": "@json"</code>, JSON-LD 1.1), so the whole block passes through JSON-LD processing and RDF conversion unchanged, as one value. (Erratum 2026-11-16: the context previously gave <code>metadata</code> no type, and JSON-LD processors dropped every member inside it except <code>dcterms:conformsTo</code>: the sections, fields, values and authority URIs were lost in RDF. The change is in the context file only; the JSON shape of the block is unchanged.)
@@ -525,6 +526,7 @@ A document can be validated structurally against the JSON Schema at <a href="htt
   <li>[WADM] <a href="https://www.w3.org/TR/annotation-model/">Web Annotation Data Model</a>. W3C Recommendation, 23 February 2017.</li>
   <li><a href="https://www.w3.org/TR/annotation-vocab/">Web Annotation Vocabulary</a>. W3C Recommendation, 23 February 2017.</li>
   <li>[SEL] <a href="https://meshnotes.org/spec/selector/v1/">MeshNotes 3D Selector Specification</a>, Version 1.0. Normative for selector geometry, coordinate frame, CRS and model binding.</li>
+  <li>[META] <a href="https://meshnotes.org/spec/metadata/v1/">MeshNotes Metadata Format Specification</a>, Version 1.0. Normative for the members of the <code>metadata</code> block and its CIDOC CRM crosswalk.</li>
   <li><a href="https://www.w3.org/TR/json-ld11/">JSON-LD 1.1</a>. W3C Recommendation, 16 July 2020.</li>
   <li><a href="https://json-schema.org/draft/2020-12/release-notes">JSON Schema 2020-12</a>.</li>
   <li><a href="https://schema.org/">Schema.org</a> vocabulary (<code>Person</code>, <code>Dataset</code>, <code>sha256</code>, <code>name</code>, <code>color</code>, <code>url</code>, <code>version</code>).</li>

@@ -82,7 +82,10 @@ No field is ever required to be non-empty. The schema validates the <em>shape</e
 
 <h2>3. Relationship to the annotation format</h2>
 <p>
-Within a MeshNotes export, this block is the value of the <code>metadata</code> member of the <code>AnnotationCollection</code> ([ANN] §8). It is self-describing through its own <code>dcterms:conformsTo</code>, independent of the collection's. The same block is also the content of the standalone metadata-report file (wrapped as <code>{ "generator", "type": "MetadataReport", "exported", "model", "metadata": { … } }</code>). The two are byte-for-byte the same object, so a report can be round-tripped between the two carriers without loss.
+Within a MeshNotes export, this block is the value of the <code>metadata</code> member of the <code>AnnotationCollection</code> ([ANN] §8). It is self-describing through its own <code>dcterms:conformsTo</code>, independent of the collection's. The same block is also the content of the standalone metadata-report file (wrapped as <code>{ "generator", "type": "MetadataReport", "exported", "model", "meshnotes:modelSha256", "metadata": { … } }</code>). The two are byte-for-byte the same object, so a report can be round-tripped between the two carriers without loss.
+</p>
+<p>
+In the wrapper, <code>generator</code> has the shape of the collection's ([ANN] §3) and names the producer's version; <code>model</code> is the file name of the model loaded at export and <code>meshnotes:modelSha256</code> the SHA-256 hex digest of that file (cf. <code>schema:sha256</code> of <code>modelSource</code>, [ANN] §4), each omitted when not known. A consumer <span class="rfc">may</span> warn when the digest differs from that of the model it has loaded. (Changed 2026-11-30: <code>generator</code> was the string <code>"MeshNotes"</code>, and the model was named only by its file name. Consumers should accept both forms.)
 </p>
 
 <h2>4. The metadata block</h2>
@@ -175,7 +178,7 @@ This section maps each template field, by its stable <code>id</code>, to a CIDOC
   <tr><td><code>material</code></td><td>subject → P45 consists of → E57 Material</td><td>materialsTech</td><td>Getty AAT</td></tr>
   <tr><td><code>dimensions</code></td><td>subject → P43 has dimension → E54 Dimension</td><td>objectMeasurements</td><td>—</td></tr>
   <tr><td><code>inventory_number</code></td><td>subject → P1 is identified by → E42 Identifier</td><td>repositoryWorkID</td><td>—</td></tr>
-  <tr><td><code>current_location</code></td><td>subject → P55 has current location → E53 Place</td><td>repositoryLocation</td><td>GND / Wikidata</td></tr>
+  <tr><td><code>current_location</code></td><td>subject → P55 has current location → E53 Place</td><td>repositoryLocation</td><td>—</td></tr>
   <tr><td><code>find_spot</code></td><td>subject → P53 has former or current location → E53 Place</td><td>eventPlace (finding)</td><td>gazetteer</td></tr>
   <tr><td><code>dating_period</code></td><td>subject → P108i was produced by → E12 Production → P4 has time-span → E52 Time-Span</td><td>eventDate / periodName</td><td>PeriodO</td></tr>
   <tr><td><code>conservation_state</code></td><td>subject → P44 has condition → E3 Condition State</td><td>—</td><td>—</td></tr>
@@ -184,10 +187,13 @@ This section maps each template field, by its stable <code>id</code>, to a CIDOC
 <p class="note">
 Dating is modelled through the production event (P108i → E12 → P4 → E52), not attached directly to the object, because in CIDOC CRM time-spans belong to events. A PeriodO URI on <code>dating_period</code> identifies the period concept that the time-span instantiates.
 </p>
+<p class="note">
+Erratum 2026-11-30: this table named GND / Wikidata as the vocabulary of <code>current_location</code>, although that field has no authority URI in this version (§7).
+</p>
 
 <h3>6.2 Digitization tier (CRMdig)</h3>
 <p>
-The capture and processing of the model are modelled as events that produced the 3D model as a CRMdig <code>D9 Data Object</code>: a digitization event (capture) and a processing event. These fields describe those events. They use CRM-base properties (P14, P16, P32, P4, P7), which apply to CRMdig D-classes by inheritance; the precise CRMdig L-properties (e.g. for &ldquo;used software&rdquo;) follow <a href="https://www.cidoc-crm.org/crmdig/">CRMdig v5.0</a> and are left to the exporter where a base property does not suffice.
+The capture and processing of the model are modelled as events that produced the 3D model as a CRMdig <code>D9 Data Object</code>: a digitization event (capture) and a processing event. These fields describe those events. They use CRM-base properties (P14, P16, P32, P4, P7), which apply to CRMdig D-classes by inheritance, and one CRMdig property: the processing event is a <code>D10 Software Execution</code> (a <code>D7 Digital Machine Event</code>) and names its software through <code>L23 used software or firmware</code> (<a href="https://www.cidoc-crm.org/crmdig/">CRMdig v5.0</a>), a sub-property of P16. Further CRMdig L-properties are left to the exporter where a base property does not suffice.
 </p>
 <table>
   <tr><th>Field <code>id</code></th><th>Event</th><th>CIDOC CRM / CRMdig path</th></tr>
@@ -198,10 +204,13 @@ The capture and processing of the model are modelled as events that produced the
   <tr><td><code>fieldwork_timeline</code></td><td>digitization</td><td>event → P4 has time-span → E52 Time-Span</td></tr>
   <tr><td><code>location</code></td><td>digitization</td><td>event → P7 took place at → E53 Place</td></tr>
   <tr><td><code>processing_operator</code></td><td>processing</td><td>event → P14 carried out by → E21 Person</td></tr>
-  <tr><td><code>software</code></td><td>processing</td><td>event → used software → D14 Software</td></tr>
+  <tr><td><code>software</code></td><td>processing</td><td>event → L23 used software or firmware → D14 Software</td></tr>
   <tr><td><code>model_details</code></td><td>—</td><td>P3 has note (on the D9 Data Object)</td></tr>
   <tr><td><code>project_lead</code></td><td>project</td><td>activity → P14 carried out by → E21 Person</td></tr>
 </table>
+<p class="note">
+Erratum 2026-11-30: the row for <code>software</code> named a property &ldquo;used software&rdquo;, which neither CIDOC CRM nor CRMdig defines; the CRMdig property is <code>L23 used software or firmware</code>.
+</p>
 <p class="note">
 Person fields (<code>capture_operator</code>, <code>processing_operator</code>, <code>project_lead</code>) are free text that may name several people; this version does not attach ORCID identifiers to them in the metadata block. Authorship of annotations carries ORCID separately ([ANN] §6.1). The fine capture parameters (<code>lens</code>, <code>iso</code>, <code>aperture</code>, <code>focal_length</code>, <code>filter</code>, <code>color_card</code>, <code>scan_resolution</code>, <code>working_distance</code>, <code>calibration</code>, <code>number_of_captures</code>) are deliberately mapped at note level (P3) on the digitization event rather than given a property each, to avoid over-modelling.
 </p>
@@ -211,7 +220,7 @@ Person fields (<code>capture_operator</code>, <code>processing_operator</code>, 
 The following fields map to <code>P3 has note</code> (typed by the field label), on the subject or the relevant event. They record free reasoning or administrative text for which a more specific CRM property would over-state structure in version 1:
 </p>
 <p>
-<code>project_title</code>, <code>project_description</code>, <code>documentation_purpose</code>, <code>excavation_reference</code>, <code>referenced_by</code>, <code>image_preprocessing</code>, <code>versions</code>, <code>algorithm_parameters</code>, <code>workflow_description</code>, <code>postprocessing_information</code>, <code>quality_summary</code>, <code>lighting_conditions</code>, <code>technical_notes</code>, <code>funding</code>, <code>acknowledgments</code>, every <code>additional_notes</code>, and all <strong>Paradata</strong> fields (<code>method_rationale</code>, <code>sources_consulted</code>, <code>interpretive_decisions</code>, <code>known_limitations</code>, <code>uncertainty_notes</code>).
+<code>project_title</code>, <code>project_description</code>, <code>documentation_purpose</code>, <code>stratigraphic_context</code>, <code>excavation_reference</code>, <code>referenced_by</code>, <code>image_preprocessing</code>, <code>versions</code>, <code>algorithm_parameters</code>, <code>workflow_description</code>, <code>postprocessing_information</code>, <code>quality_summary</code>, <code>lighting_conditions</code>, <code>technical_notes</code>, <code>funding</code>, <code>acknowledgments</code>, every <code>additional_notes</code>, and all <strong>Paradata</strong> fields (<code>method_rationale</code>, <code>sources_consulted</code>, <code>interpretive_decisions</code>, <code>known_limitations</code>, <code>uncertainty_notes</code>).
 </p>
 <p>
 Two of these are flagged for future, more expressive modelling rather than P3 in a later version: <code>stratigraphic_context</code> is a target for <a href="https://www.cidoc-crm.org/crmarchaeo/">CRMarchaeo</a> (stratigraphic units), and the Paradata fields are targets for <a href="https://www.cidoc-crm.org/crminf/">CRMinf</a> (belief and argumentation). Until then they are honest free-text notes.
@@ -219,7 +228,7 @@ Two of these are flagged for future, more expressive modelling rather than P3 in
 
 <h2>7. Authority vocabularies</h2>
 <p>
-Five fields accept an optional <code>uri</code> linking their value to a controlled vocabulary. The vocabulary is a recommendation, not a constraint: any resolvable URI is accepted, and the field stays usable with no URI at all.
+Five fields accept an optional <code>uri</code> linking their value to a controlled vocabulary. The vocabulary is a recommendation, not a constraint: any resolvable URI is accepted, and the field stays usable with no URI at all. A custom field (§4.3) may carry a <code>uri</code> as well.
 </p>
 <table>
   <tr><th>Field <code>id</code></th><th>Recommended vocabulary</th><th>Examples</th></tr>

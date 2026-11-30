@@ -6,6 +6,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [1.7.0] — 2026-11-30
+
+Changes from the feedback at ArchaeoInformatics 2026. The six-view plate shows the front at the centre of the cross and can be laid out in first- or third-angle projection, a cutting plane spawned from a view axis lies exactly on it and its profile is no longer mirrored, and the Default group keeps its identifier when a file is imported into a new session. The metadata report keeps what MeshNotes does not know, takes an authority URI on custom fields and gives a cleaner fillable PDF.
+
+### Fixed
+
+- **Six-view plate showed the rear as Front** — the cell labelled Front showed the back of the object, the actual front sat at the end of the strip, and Top and Bottom were turned by 180°. Front now looks from −Y, as Blender's Front view does, sits at the centre of the cross, and Top and Bottom run the same way as Front, in the PNG and PDF plate and on the Axis Views page of the PDF report.
+- **Cutting plane turned or mirrored** — a plane spawned from the Front view could come out turned within itself by any angle, and every exported profile was mirrored (left-right from the side views, top-bottom from Top and Bottom), so slopes read from it could be wrong. The plane now takes the orientation of the view, with its edges parallel to the screen, and the profile is drawn as seen from where the camera is when **Extract Profile** is clicked, mirrored only when that is the back of the plane.
+- **View gizmo lands exactly on the axis** — after a click on a view axis the camera kept drifting with the momentum of the last orbit (by several degrees when clicked straight after orbiting), and Top and Bottom stopped 0.006° short. The camera now ends exactly on the axis, and a cutting plane spawned from such a view lies exactly on it.
+- **Default group lost its identifier on import** — every new session starts with an empty Default group of its own, and a file's Default group was merged into it by name and took the session's identifier. The group's IRI and the `meshnotes:groupUuid` of its annotations therefore changed whenever a file was imported into a new session (also through a share link or an autosave restore) and exported again. While the session's Default group is still empty and unchanged (no annotation in it or moved out of it, name and colour as made), it now takes the identifier of the file's group.
+- **Imported metadata lost what MeshNotes did not know** — every import (annotation file, metadata JSON, autosave, share link) rebuilt the metadata report from the template and dropped every member it did not know, and a field added by a later version came back as a custom field without its id. Such members and fields are now kept unchanged, as the metadata specification asks (§2, §8).
+- **Fillable metadata PDF filled empty fields with their hints** — an empty field carried its hint (e.g. "If applicable") as its content. Empty fields now stay empty, and each hint is printed beneath its label.
+
+### Changed
+
+- **Six-view plate unfolds like a box** — the strip now reads `Left | Front | Right | Back`, with Top and Bottom above and below Front: to the right of Front comes the view you see walking round the object to the right, then the back (previously `Back | Left | Front | Right`).
+- **Metadata JSON records the MeshNotes version and the model** — the standalone metadata report now names MeshNotes with its version, as the annotation file does, and the SHA-256 of the loaded model (`meshnotes:modelSha256`). Importing it while another model is loaded asks first.
+- **Subject kind wording** — the metadata form and the manual no longer say the subject kind sets a CIDOC CRM class "for export": the export stores the kind, and the class follows from the crosswalk of the metadata specification.
+
+### Added
+
+- **Projection setting for the six-view plate** (Settings → Export → Six-View Plate) — third-angle projection (the default, the box unfolded as above) or first-angle projection (ISO, `Right | Front | Left | Back`, with Bottom above and Top below Front). The Axis Views page of the PDF report follows it.
+- **Authority URI for custom metadata fields** — custom fields of the metadata report get the same optional URI input as Object Type, Material, Dating, Location and Find Spot. The format already allowed it (metadata specification §4.3), but the form neither showed nor edited it.
+- **Manual** — *Six-View Plate* shows both layouts and leaves naming the convention to the figure caption, *Cutting Plane* explains the exact orientation and from which side the profile is drawn, and *Metadata Report* describes the subject kind, URIs on custom fields, the version and checksum in the JSON file and the hints in the fillable PDF.
+
+### Format
+
+- Annotation format v1, §1 and §8 (2026-11-30): §8 refers to the Metadata Format specification for the members, schema and crosswalk of `metadata` instead of calling them producer-defined (erratum); §1 no longer calls the format cleanly mappable to CIDOC CRM, since a crosswalk exists only for the metadata block and for authors. Exported annotation files are unchanged.
+- Metadata format v1 (2026-11-30): §6.2 names CRMdig's `L23 used software or firmware` instead of a non-existent "used software", and §6.1 no longer names GND / Wikidata for `current_location`, which has no URI (errata). §3 describes the wrapper of the standalone report with `generator` (now an object with the version) and `meshnotes:modelSha256`; §7 notes that custom fields may carry a URI. Context and JSON Schemas unchanged.
+
+### Internal
+
+- `js/export/views-plate.js`: `PLATE_VIEWS` with the corrected cameras and without `col`/`row`; new `PLATE_LAYOUTS` (third/first) and `getPlateViews()`; `getPlateFraming()` reads `state.plateProjection` or `opts.projection`. The setting is `state.plateProjection` (`js/state.js`), set by `setPlateProjection()` in `js/core/lighting.js` (reset by `resetAllSettings()`), restored from `meshnotes_plateProjection` in `js/main.js` and wired in `js/ui/event-listeners.js`.
+- `js/annotation-tools/cutting-plane.js`: `planeQuat` holds the full orientation and `planeNormal` is derived from it; tilt and swing rotate the quaternion; new `nearestWorldAxis()`, `planeOrientationFromCamera()`, `isViewingBackSide()` and `profileAxes()`; a view within `AXIS_SNAP_TOLERANCE_DEG` (0.01°) of a world axis snaps onto it; `projectTo2D()` takes its axes from `profileAxes()`. `js/core/camera.js`: new `updateViewHelper()` (called from the render loop), `landCameraOnAxis()` and `flushOrbitInertia()` (called on a gizmo click).
+- `js/annotation-tools/groups.js`: new `newDefaultGroup()`, which marks the session's own Default group `autoCreated` (never exported), and `takesImportedGroupUuid()`; `js/export/import-json.js` gives such a group the UUID of the file's group it matched by name.
+- `js/metadata/templates.js`: `normalizeMetadata()` rebuilt around `placeField()` and `copyUnknownMembers()`; the `crm` descriptors of `software`, `model_details` and `project_lead` follow the specification. `js/metadata/metadata-ui.js`: URI input for custom fields. `js/metadata/metadata-io.js`: report wrapper, model check on import, hints beneath the labels of the fillable PDF (`wrapText()`).
+- New tests: `tests/views-plate.test.js`, `tests/cutting-plane.test.js`, `tests/metadata-normalize.test.js` and `tests/metadata-spec.test.js` (keeps the CRM paths, subject kinds and authority fields of `templates.js` in step with the metadata specification); three new tests in `tests/name-group-merge.test.js`. No new app module; the service-worker precache is unchanged.
+
+
 ## [1.6.6] — 2026-11-16
 
 Exported files are now valid and complete under JSON-LD processing, names and groups merge the same way whoever imports whose file, and share links open OBJ, PLY and STL models with the up-axis they were annotated with. Surface annotations follow the model file's face order on every device, an annotation's `modified` counts every change and its `created` stays put, one collection id names a record across its exports, and models opened from Zenodo or Figshare links keep their file names.
@@ -444,6 +483,7 @@ Initial public release.
 - Apache-2.0 license
 
 
+[1.7.0]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.7.0
 [1.6.6]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.6.6
 [1.6.5]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.6.5
 [1.6.4]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.6.4
