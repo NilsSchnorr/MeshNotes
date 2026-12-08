@@ -10,7 +10,7 @@ import { setEditingCallbacks, setSurveyPickCallbacks, renderMeasurements } from 
 import { updateMeasurementsDisplay } from './annotation-tools/editing.js';
 import { renderAnnotations, setRenderCallbacks } from './annotation-tools/render.js';
 import { setRenderAnnotations } from './annotation-tools/projection.js';
-import { setupEventListeners, setTool, warnOnUpAxisMismatch } from './ui/event-listeners.js';
+import { setupEventListeners, setTool, warnOnUpAxisMismatch, handleModelLoad } from './ui/event-listeners.js';
 import { openGroupPopup } from './annotation-tools/groups.js';
 import { initLabelOcclusionUpdates } from './utils/label-occlusion.js';
 import { showStatus, toDisplayCoords } from './utils/helpers.js';
@@ -26,6 +26,7 @@ import * as THREE from 'three';
 import { loadIcons, initIcons } from './ui/icons.js';
 import { setOnAnnotationsExported } from './export/export-json.js';
 import { initSessionPersistence, maybeOfferRestore, clearSavedSession, setUpAxisCheck } from './core/session-persistence.js';
+import { initFileLaunch } from './core/file-launch.js';
 import { setSurveyMappingCallbacks, refreshSurveyMappingBinding } from './survey/ui-mapping.js';
 import { initSurveyUI, setSurveyManagerCallbacks, startSurveySelection, refreshSurveyChip, closeAlignmentManager } from './survey/ui-manager.js';
 import {
@@ -142,6 +143,11 @@ function init() {
     // Session persistence: auto-save the working set when the app is hidden and
     // offer to restore it when the same model is reopened (offline / crash safety).
     initSessionPersistence();
+
+    // Models opened from the operating system (double-click or "Open with" on
+    // the installed app in Chromium desktop browsers) take the way of Load
+    // Model. The launch queue holds a launch until this consumer is set.
+    initFileLaunch({ openModel: handleModelLoad, notify: (message) => showStatus(message, 8) });
 
     initSelectionCallout();
 

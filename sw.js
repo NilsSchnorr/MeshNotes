@@ -8,7 +8,7 @@
 // IMPORTANT: bump CACHE on every release — alongside APP_VERSION in
 // js/state.js, CITATION.cff, and CHANGELOG.md — so existing clients pick up
 // newly deployed assets.
-const CACHE = 'meshnotes-v1.7.0';
+const CACHE = 'meshnotes-v1.7.1';
 
 // Precache the full app shell so a SINGLE online visit makes the app
 // offline-ready (no need to exercise every feature first). Paths are RELATIVE
@@ -24,6 +24,7 @@ const PRECACHE = [
   './js/main.js',
   './js/state.js',
   './js/core/camera.js',
+  './js/core/file-launch.js',
   './js/core/lighting.js',
   './js/core/model-loader.js',
   './js/core/scene.js',

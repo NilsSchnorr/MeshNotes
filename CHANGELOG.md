@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [1.7.1] — 2026-12-08
+
+Models open from the operating system. In the installed app (Chrome, Edge, Vivaldi and other Chromium browsers on the desktop), a double-click on a model file or **Open with → MeshNotes** loads it the same way as **Import ▾ → 3D Model**.
+
+### Added
+
+- **Open models from Finder or Explorer** — the installed app registers itself for `.glb`, `.gltf`, `.obj`, `.ply` and `.stl`. Opening such a file opens it in a MeshNotes app window and loads it as **Import ▾ → 3D Model** does: OBJ, PLY and STL files ask for the up-axis as before, and if that window already holds work, the usual export / discard / cancel question comes first. Which window is used is left to the browser (on the desktop usually a new one), so share links, too, keep opening in a window of their own. For OBJ and PLY, the picker for materials and textures starts in the model's folder. Annotation files are still loaded with **Import ▾ → Annotations (.jsonld)**. Two models at once, or a file of another kind, load nothing and the status bar says why. Firefox, Safari and a normal browser tab are unchanged.
+- **Manual** — *Loading a Model* describes opening models from Finder or Explorer and making MeshNotes the default app for a format.
+
+### Internal
+
+- New module `js/core/file-launch.js` (in the service-worker precache): `initFileLaunch()` takes launches from `window.launchQueue` and hands a single model to `handleModelLoad()`, now exported from `js/ui/event-listeners.js` and wired in `js/main.js`. `classifyLaunchFiles()`, `launchRefusal()` and `pickerTypesFor()` are pure; `pickFilesBeside()` opens `showOpenFilePicker()` with the launched model's handle as `startIn` and returns `null` when that picker cannot be used, so the OBJ and PLY dialogs fall back to their hidden inputs (now in `openObjMaterialInput()` and `openPlyTextureInput()`, unchanged). `manifest.webmanifest`: `file_handlers` (one handler, action `./`); deliberately no `launch_handler`, which would also decide where links open.
+- New test `tests/file-launch.test.js`, including a check that the manifest registers exactly the formats of the 3D Model file input.
+
 ## [1.7.0] — 2026-11-30
 
 Changes from the feedback at ArchaeoInformatics 2026. The six-view plate shows the front at the centre of the cross and can be laid out in first- or third-angle projection, a cutting plane spawned from a view axis lies exactly on it and its profile is no longer mirrored, and the Default group keeps its identifier when a file is imported into a new session. The metadata report keeps what MeshNotes does not know, takes an authority URI on custom fields and gives a cleaner fillable PDF.
@@ -483,6 +497,7 @@ Initial public release.
 - Apache-2.0 license
 
 
+[1.7.1]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.7.1
 [1.7.0]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.7.0
 [1.6.6]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.6.6
 [1.6.5]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.6.5

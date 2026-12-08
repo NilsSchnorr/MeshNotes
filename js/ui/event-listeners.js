@@ -3,6 +3,7 @@ import { state, dom } from '../state.js';
 import { showStatus, filterAnnotations, toggleManualItem } from '../utils/helpers.js';
 import { openManualItem, initManualSearch } from './manual.js';
 import { loadModel, toggleTexture, applyDisplayMode, loadOBJModel, loadOBJPlain, loadPLYModel, loadSTLModel, onceModelSetupComplete } from '../core/model-loader.js';
+import { canPickBeside, pickFilesBeside } from '../core/file-launch.js';
 import { toggleCamera } from '../core/camera.js';
 import { toggleFlip } from '../core/scene.js';
 import { setBrightness, setModelOpacity, toggleLightMode, setLightAzimuth, setLightElevation, setPointSize, setVertexSize, setBoxHandleSize, setMeasureMarkerSize, setTextSize, setCalloutOpacity, setCalloutEnabled, setBackgroundColor, setDefaultAuthor, setDefaultAuthorOrcid, setDefaultLanguage, setMeasurementUnit, setMeasurementLineColor, setMeasurementPointColor, setMeshColor, setWireframeColor, setPdfTitle, setPdfInstitution, setPdfProject, setPdfAccentColor, setPdfPageSize, setPdfOrientation, setPdfDpi, setPdfCameraDistance, setPdfCameraAngle, setScreenshotQuality, setPlatePngWidth, setPlatePdfDpi, setPlateCellShape, setPlateProjection, setSurveyLockImported, setSurveyLabelsOffAbove, setSurveyResidualWarn, setSurveySurfaceWarn, setSurveySurfaceLimit, setSurveyPdfSummary, resetAllSettings } from '../core/lighting.js';
@@ -229,8 +230,10 @@ function describeSessionContent() {
  * Wraps loadModel() with a check for existing session content (annotations,
  * alignments, model-info notes, or filled metadata). If any exists, prompts
  * the user to export (JSON-LD), discard, or cancel before the load clears it.
+ * Load Model and models opened from the operating system (file-launch.js,
+ * wired in main.js) both come through here.
  */
-function handleModelLoad(file) {
+export function handleModelLoad(file) {
     if (!sessionHasContent()) {
         // Nothing to clear. A picking session (never counted as content)
         // ends once the new model is set up (the model-loader hook in
@@ -418,9 +421,9 @@ export function setupEventListeners() {
         }
     });
 
-    dom.objAddMaterials.addEventListener('click', () => {
-        pendingObjUpAxis = getSelectedUpAxis('obj-up-axis');
-        dom.objDialogOverlay.classList.remove('visible');
+    // Standard material picker (the hidden <input>). A cancel is noticed when
+    // the window gets the focus back with no file chosen: the OBJ loads plain.
+    function openObjMaterialInput() {
         dom.objMaterialInput.click();
 
         const handleCancel = () => {
@@ -433,6 +436,35 @@ export function setupEventListeners() {
             }, 300);
         };
         window.addEventListener('focus', handleCancel);
+    }
+
+    dom.objAddMaterials.addEventListener('click', () => {
+        pendingObjUpAxis = getSelectedUpAxis('obj-up-axis');
+        dom.objDialogOverlay.classList.remove('visible');
+
+        // An OBJ opened from the operating system (file-launch.js): the picker
+        // starts in the model's folder. It opens straight from this click
+        // (it needs the user activation); if it cannot be used, the standard
+        // picker opens instead.
+        const objFile = state.pendingObjFile;
+        if (canPickBeside(objFile)) {
+            pickFilesBeside(objFile, {
+                accept: dom.objMaterialInput.accept,
+                description: 'Materials and textures',
+                multiple: true
+            }).then((files) => {
+                if (state.pendingObjFile !== objFile) return;   // closed or replaced meanwhile
+                if (files === null) {
+                    openObjMaterialInput();
+                    return;
+                }
+                loadOBJModel(objFile, files.length > 0 ? files : null, pendingObjUpAxis);
+                state.pendingObjFile = null;
+            });
+            return;
+        }
+
+        openObjMaterialInput();
     });
 
     dom.objMaterialInput.addEventListener('change', (e) => {
@@ -468,9 +500,9 @@ export function setupEventListeners() {
         }
     });
 
-    dom.plyAddTexture.addEventListener('click', () => {
-        pendingPlyUpAxis = getSelectedUpAxis('ply-up-axis');
-        dom.plyDialogOverlay.classList.remove('visible');
+    // Standard texture picker (the hidden <input>). A cancel is noticed when
+    // the window gets the focus back with no file chosen: the PLY loads plain.
+    function openPlyTextureInput() {
         dom.plyTextureInput.click();
 
         const handleCancel = () => {
@@ -483,6 +515,33 @@ export function setupEventListeners() {
             }, 300);
         };
         window.addEventListener('focus', handleCancel);
+    }
+
+    dom.plyAddTexture.addEventListener('click', () => {
+        pendingPlyUpAxis = getSelectedUpAxis('ply-up-axis');
+        dom.plyDialogOverlay.classList.remove('visible');
+
+        // A PLY opened from the operating system: the picker starts in the
+        // model's folder, as for OBJ above.
+        const plyFile = state.pendingPlyFile;
+        if (canPickBeside(plyFile)) {
+            pickFilesBeside(plyFile, {
+                accept: dom.plyTextureInput.accept,
+                description: 'Texture',
+                multiple: false
+            }).then((files) => {
+                if (state.pendingPlyFile !== plyFile) return;   // closed or replaced meanwhile
+                if (files === null) {
+                    openPlyTextureInput();
+                    return;
+                }
+                loadPLYModel(plyFile, files[0] || null, pendingPlyUpAxis);
+                state.pendingPlyFile = null;
+            });
+            return;
+        }
+
+        openPlyTextureInput();
     });
 
     dom.plyTextureInput.addEventListener('change', (e) => {
