@@ -20,7 +20,11 @@
         "model/gltf+json": [".gltf"],
         "model/obj": [".obj"],
         "application/x-ply": [".ply"],
-        "model/stl": [".stl"]
+        "model/stl": [".stl"],
+        "model/mtl": [".mtl"],
+        "image/jpeg": [".jpg", ".jpeg"],
+        "image/png": [".png"],
+        "image/tiff": [".tif", ".tiff"]
       },
       "launch_type": "single-client"
     }

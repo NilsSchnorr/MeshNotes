@@ -246,6 +246,32 @@ export function handleModelLoad(file) {
 }
 
 /**
+ * Opens an OBJ with its MTL and/or texture files, or a PLY with its texture,
+ * chosen together in the operating system (file-launch.js, wired in
+ * main.js). No OBJ/PLY dialog: the materials are already there and the
+ * up-axis is Z-up, the dialog's default. The check for unsaved work comes
+ * first, as in handleModelLoad(). Should the model have been Y-up, importing
+ * its annotations or restoring an autosave warns and offers a reload
+ * (warnOnUpAxisMismatch); opening the model file on its own brings the
+ * dialog back.
+ * @param {File} file - the .obj or .ply
+ * @param {File[]} materials - for a PLY, its one texture image
+ */
+export function handleModelWithMaterials(file, materials) {
+    const load = () => {
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (ext === 'ply') loadPLYModel(file, materials[0] || null, 'z-up');
+        else loadOBJModel(file, materials, 'z-up');
+    };
+    if (!sessionHasContent()) {
+        load();
+        return;
+    }
+
+    askToClearSession('Loading a new model will clear it.', load);
+}
+
+/**
  * The three-option dialog before a load clears the session's work: export
  * (JSON-LD) and clear, clear, or cancel. onCleared runs once the session is
  * cleared (a model load, or a reload with another up-axis).

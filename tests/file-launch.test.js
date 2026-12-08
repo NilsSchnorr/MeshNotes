@@ -1,7 +1,8 @@
 // tests/file-launch.test.js - Models opened from the operating system
-// What a launch opens (one model, nothing else), the hand-over to Load Model
-// with the file handle kept for the material picker, and that the manifest
-// registers exactly the formats of the 3D Model file input.
+// What a launch opens (one model, alone or an OBJ/PLY with its materials),
+// the hand-over to Load Model or to the direct load with materials, the file
+// handle kept for the material picker, and that the manifest registers
+// exactly the formats of the 3D Model and OBJ material file inputs.
 // Run with: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-    LAUNCH_MODEL_EXTENSIONS, classifyLaunchFiles, launchRefusal, pickerTypesFor,
+    LAUNCH_MODEL_EXTENSIONS, LAUNCH_MATERIAL_EXTENSIONS, LAUNCH_IMAGE_EXTENSIONS,
+    classifyLaunchFiles, planLaunch, pickerTypesFor,
     launchHandleFor, canPickBeside, pickFilesBeside, initFileLaunch
 } from '../js/core/file-launch.js';
 
@@ -36,48 +38,85 @@ function clearFakeBrowser() {
     delete globalThis.LaunchParams;
 }
 
-test('one model of each format opens, whatever the case of its extension', () => {
+test('one model of each format opens on its own, whatever the case of its extension', () => {
     for (const name of ['a.glb', 'b.GLTF', 'c.Obj', 'd.ply', 'e.STL']) {
-        const sorted = classifyLaunchFiles([file(name)]);
-        assert.equal(sorted.models.length, 1, name);
-        assert.equal(launchRefusal(sorted), null, name);
+        const plan = planLaunch([file(name)]);
+        assert.equal(plan.refusal, null, name);
+        assert.equal(plan.model.name, name);
+        assert.deepEqual(plan.materials, [], 'no materials: the dialog follows');
+    }
+});
+
+test('an OBJ opens with its MTL and textures', () => {
+    const obj = file('Wall.obj');
+    const materials = [file('Wall.mtl'), file('Wall_0.JPG'), file('Wall_1.png')];
+    const plan = planLaunch([materials[1], obj, materials[0], materials[2]]);
+    assert.equal(plan.refusal, null);
+    assert.equal(plan.model, obj);
+    assert.deepEqual(plan.materials.map((f) => f.name), ['Wall_0.JPG', 'Wall.mtl', 'Wall_1.png']);
+    assert.equal(planLaunch([obj, file('Wall.tif')]).refusal, null, 'textures without an MTL');
+});
+
+test('a PLY opens with one texture image, not more and not an MTL', () => {
+    const ply = file('Scan.ply');
+    const plan = planLaunch([ply, file('Scan.jpg')]);
+    assert.equal(plan.refusal, null);
+    assert.deepEqual(plan.materials.map((f) => f.name), ['Scan.jpg']);
+    assert.match(planLaunch([ply, file('a.jpg'), file('b.jpg')]).refusal, /one texture image/);
+    assert.match(planLaunch([ply, file('Scan.mtl')]).refusal, /one texture image/);
+});
+
+test('GLB, glTF and STL open only on their own', () => {
+    for (const name of ['a.glb', 'b.gltf', 'c.stl']) {
+        assert.match(planLaunch([file(name), file('tex.png')]).refusal, /on their own/, name);
     }
 });
 
 test('two models are refused', () => {
-    const sorted = classifyLaunchFiles([file('a.glb'), file('b.obj')]);
-    assert.equal(sorted.models.length, 2);
-    assert.match(launchRefusal(sorted), /one model at a time \(2 models/);
+    const plan = planLaunch([file('a.glb'), file('b.obj'), file('b.mtl')]);
+    assert.equal(plan.model, null);
+    assert.match(plan.refusal, /one model at a time \(2 models/);
 });
 
-test('a model with other files is refused', () => {
-    const sorted = classifyLaunchFiles([file('m.obj'), file('m.mtl'), file('t.jpg')]);
-    assert.deepEqual(sorted.rejected.map((f) => f.name), ['m.mtl', 't.jpg']);
-    assert.match(launchRefusal(sorted), /on its own/);
+test('materials without a model are refused', () => {
+    assert.match(planLaunch([file('Wall.mtl'), file('Wall.jpg')]).refusal, /together with its materials/);
+    assert.match(planLaunch([file('photo.jpg')]).refusal, /together with its materials/);
+});
+
+test('a model with a file of another kind is refused', () => {
+    assert.match(planLaunch([file('m.obj'), file('notes.txt')]).refusal, /cannot open notes\.txt/);
 });
 
 test('annotation files and files of other kinds are refused', () => {
     for (const name of ['notes.jsonld', 'points.csv', 'README', 'model.glb.zip']) {
-        const sorted = classifyLaunchFiles([file(name)]);
-        assert.equal(sorted.models.length, 0, name);
-        assert.match(launchRefusal(sorted), /Import/, name);
+        const plan = planLaunch([file(name)]);
+        assert.equal(plan.model, null, name);
+        assert.match(plan.refusal, /Import/, name);
     }
 });
 
-test('no files sort into nothing', () => {
-    assert.deepEqual(classifyLaunchFiles([]), { models: [], rejected: [] });
-    assert.deepEqual(classifyLaunchFiles(undefined), { models: [], rejected: [] });
+test('files sort into models, materials and the rest', () => {
+    assert.deepEqual(classifyLaunchFiles([]), { models: [], materials: [], rejected: [] });
+    assert.deepEqual(classifyLaunchFiles(undefined), { models: [], materials: [], rejected: [] });
+    const sorted = classifyLaunchFiles([file('a.obj'), file('a.mtl'), file('a.jpeg'), file('a.csv')]);
+    assert.deepEqual(sorted.models.map((f) => f.name), ['a.obj']);
+    assert.deepEqual(sorted.materials.map((f) => f.name), ['a.mtl', 'a.jpeg']);
+    assert.deepEqual(sorted.rejected.map((f) => f.name), ['a.csv']);
 });
 
-test('the manifest registers exactly the formats of the 3D Model input, in one handler', () => {
+test('the manifest registers the 3D Model input and the OBJ material input, in one handler', () => {
     const manifest = JSON.parse(read('manifest.webmanifest'));
     assert.equal(manifest.file_handlers.length, 1, 'one handler, so one launch carries every file');
     const [handler] = manifest.file_handlers;
     assert.equal(handler.action, './');
     const registered = Object.values(handler.accept).flat().map((e) => e.slice(1)).sort();
-    const loadModel = inputAccept('file-input').split(',').map((e) => e.trim().slice(1)).sort();
-    assert.deepEqual(registered, loadModel);
-    assert.deepEqual([...LAUNCH_MODEL_EXTENSIONS].sort(), registered);
+    const extensions = (id) => inputAccept(id).split(',').map((e) => e.trim().slice(1));
+    const inputs = [...new Set([...extensions('file-input'), ...extensions('obj-material-input')])].sort();
+    assert.deepEqual(registered, inputs);
+    assert.deepEqual([...LAUNCH_MODEL_EXTENSIONS, ...LAUNCH_MATERIAL_EXTENSIONS].sort(), registered);
+    for (const ext of extensions('ply-texture-input')) {
+        assert.ok(LAUNCH_IMAGE_EXTENSIONS.includes(ext), `PLY texture .${ext} counts as an image`);
+    }
     assert.equal(manifest.launch_handler, undefined,
         'no launch_handler: links such as share links keep opening in a window of their own');
 });
@@ -102,15 +141,20 @@ test('the material and texture pickers offer the files of the dialog inputs', ()
 
 test('without the File Handling API nothing is set up', () => {
     clearFakeBrowser();
-    assert.equal(initFileLaunch({ openModel: () => {}, notify: () => {} }), false);
+    assert.equal(initFileLaunch({ openModel: () => {}, openModelWithMaterials: () => {}, notify: () => {} }), false);
 });
 
 test('a launched model goes to Load Model and keeps its handle', async () => {
     const getConsumer = fakeLaunchBrowser({ showOpenFilePicker: async () => [] });
     try {
         const opened = [];
+        const withMaterials = [];
         const notes = [];
-        assert.equal(initFileLaunch({ openModel: (f) => opened.push(f), notify: (m) => notes.push(m) }), true);
+        assert.equal(initFileLaunch({
+            openModel: (f) => opened.push(f),
+            openModelWithMaterials: (f, materials) => withMaterials.push([f, materials]),
+            notify: (m) => notes.push(m)
+        }), true);
 
         await getConsumer()({ files: [] });                     // a plain app start
         assert.deepEqual(opened, []);
@@ -127,6 +171,14 @@ test('a launched model goes to Load Model and keeps its handle', async () => {
         await getConsumer()({ files: [handleFor(file('a.glb')), handleFor(file('b.glb'))] });
         assert.equal(opened.length, 1, 'two models open nothing');
         assert.equal(notes.length, 1);
+
+        const obj = file('Wall.obj');
+        const mtl = file('Wall.mtl');
+        const jpg = file('Wall.jpg');
+        await getConsumer()({ files: [handleFor(mtl), handleFor(obj), handleFor(jpg)] });
+        assert.deepEqual(withMaterials, [[obj, [mtl, jpg]]], 'an OBJ with its materials loads directly');
+        assert.equal(opened.length, 1, 'and not through the dialog');
+        assert.ok(launchHandleFor(obj));
     } finally {
         clearFakeBrowser();
     }
@@ -135,7 +187,7 @@ test('a launched model goes to Load Model and keeps its handle', async () => {
 test('the picker starts at the launched model; cancel gives [], a failure null', async () => {
     const getConsumer = fakeLaunchBrowser();
     try {
-        initFileLaunch({ openModel: () => {}, notify: () => {} });
+        initFileLaunch({ openModel: () => {}, openModelWithMaterials: () => {}, notify: () => {} });
         const model = file('Wall.ply');
         const handle = handleFor(model);
         await getConsumer()({ files: [handle] });

@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [1.7.2] — 2026-12-08
+
+An OBJ or PLY opened from the operating system together with its materials loads straight away, without the OBJ/PLY dialog.
+
+### Added
+
+- **Open an OBJ or PLY together with its materials** — select the model with its `.mtl` and texture files (a PLY with its one texture image) and choose **Open with → MeshNotes**: the model loads with Z-up, the dialog's default, and its materials. A model file opened on its own still brings the dialog with the up-axis choice. Should the model have been Y-up, importing its annotations or restoring an autosave warns as before and offers **Reload as Y-up**. For this, the installed app also registers `.mtl`, `.jpg`, `.jpeg`, `.png`, `.tif` and `.tiff`, so MeshNotes is listed under **Open with** for these files too; opened without a model they load nothing, and the status bar says why. GLB, glTF and STL open on their own, and a PLY takes one texture image. A double-click on several selected files opens each in its own default app, so the files are opened together with **Open with**.
+- **Manual** — *Loading a Model* describes opening a model together with its materials.
+
+### Internal
+
+- `js/core/file-launch.js`: `planLaunch()` replaces `launchRefusal()` and returns the model with its materials, or the refusal; `classifyLaunchFiles()` sorts material and texture files apart (`LAUNCH_MATERIAL_EXTENSIONS`, `LAUNCH_IMAGE_EXTENSIONS`); `initFileLaunch()` takes an `openModelWithMaterials` hook. `js/ui/event-listeners.js`: new `handleModelWithMaterials()` — the unsaved-work check of `handleModelLoad()`, then `loadOBJModel()` or `loadPLYModel()` with Z-up, as the dialogs call them. `manifest.webmanifest`: the material and texture types join the one file handler. `tests/file-launch.test.js` covers the new rules and checks the manifest against the 3D Model and OBJ material inputs.
+
 ## [1.7.1] — 2026-12-08
 
 Models open from the operating system. In the installed app (Chrome, Edge, Vivaldi and other Chromium browsers on the desktop), a double-click on a model file or **Open with → MeshNotes** loads it the same way as **Import ▾ → 3D Model**.
@@ -497,6 +510,7 @@ Initial public release.
 - Apache-2.0 license
 
 
+[1.7.2]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.7.2
 [1.7.1]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.7.1
 [1.7.0]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.7.0
 [1.6.6]: https://github.com/NilsSchnorr/MeshNotes/releases/tag/v1.6.6

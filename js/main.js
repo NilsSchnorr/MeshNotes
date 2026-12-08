@@ -10,7 +10,7 @@ import { setEditingCallbacks, setSurveyPickCallbacks, renderMeasurements } from 
 import { updateMeasurementsDisplay } from './annotation-tools/editing.js';
 import { renderAnnotations, setRenderCallbacks } from './annotation-tools/render.js';
 import { setRenderAnnotations } from './annotation-tools/projection.js';
-import { setupEventListeners, setTool, warnOnUpAxisMismatch, handleModelLoad } from './ui/event-listeners.js';
+import { setupEventListeners, setTool, warnOnUpAxisMismatch, handleModelLoad, handleModelWithMaterials } from './ui/event-listeners.js';
 import { openGroupPopup } from './annotation-tools/groups.js';
 import { initLabelOcclusionUpdates } from './utils/label-occlusion.js';
 import { showStatus, toDisplayCoords } from './utils/helpers.js';
@@ -146,8 +146,13 @@ function init() {
 
     // Models opened from the operating system (double-click or "Open with" on
     // the installed app in Chromium desktop browsers) take the way of Load
-    // Model. The launch queue holds a launch until this consumer is set.
-    initFileLaunch({ openModel: handleModelLoad, notify: (message) => showStatus(message, 8) });
+    // Model; an OBJ or PLY opened together with its materials loads without
+    // the dialog. The launch queue holds a launch until this consumer is set.
+    initFileLaunch({
+        openModel: handleModelLoad,
+        openModelWithMaterials: handleModelWithMaterials,
+        notify: (message) => showStatus(message, 8)
+    });
 
     initSelectionCallout();
 
